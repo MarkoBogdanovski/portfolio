@@ -225,7 +225,7 @@ export const DATA = {
       company: "BlueCloud",
       role: "AI Implementation Strategist",
       href: "https://blue.cloud/",
-      logoUrl: "/bluecloudservices_logo.jpg",
+      logoUrl: "/bluecloudservices_logo.jpeg",
       startDate: "2024-09",
       endDate: "2026-03",
       location: "Remote",
