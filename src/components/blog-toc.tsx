@@ -2,7 +2,7 @@
 
 import type { TocItem } from "@/lib/mdx";
 import { cn } from "@/lib/utils";
-import { useReducedMotion } from "framer-motion";
+import { useSafeReducedMotion } from "@/lib/use-safe-reduced-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 interface BlogTocProps {
@@ -45,7 +45,7 @@ export function BlogToc({ items, className }: BlogTocProps) {
   const [anchorTicks, setAnchorTicks] = useState<number[]>([]);
   const listRef = useRef<HTMLUListElement>(null);
   const itemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
 
   const groups = useMemo(() => groupTocItems(items), [items]);
 

@@ -453,14 +453,6 @@ export default async function Page() {
           </div>
         </SectionReveal>
       </footer>
-
-      <Script
-        src="https://www.asistent.site/widget/chatbot-widget.js"
-        data-chat-base="https://chat.asistent.site/"
-        data-widget-key="091e1f797e1093fab8909944990ebaba"
-        strategy="afterInteractive"
-        defer
-      />
     </main>
   );
 }

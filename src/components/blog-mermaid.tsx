@@ -1,9 +1,9 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { Mermaid } from "nextra/components";
+import type { Mermaid } from "nextra/components";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
@@ -13,7 +13,89 @@ function clampZoom(value: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
 }
 
-export function BlogMermaid(props: ComponentProps<typeof Mermaid>) {
+function MermaidDiagram({ chart }: { chart: string }) {
+  const rawId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isVisible, setIsVisible] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        observer.disconnect();
+        setIsVisible(true);
+      }
+    });
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible || !containerRef.current) return;
+
+    let cancelled = false;
+    let renderSeq = 0;
+    const htmlElement = document.documentElement;
+    const baseId = `mermaid-${rawId.replace(/[^a-zA-Z0-9_-]/g, "") || "diagram"}`;
+
+    const renderChart = async () => {
+      if (cancelled || !containerRef.current) return;
+
+      const isDarkTheme =
+        htmlElement.classList.contains("dark") ||
+        htmlElement.getAttribute("data-theme") === "dark";
+
+      try {
+        const { default: mermaid } = await import("mermaid");
+        if (cancelled || !containerRef.current) return;
+
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "loose",
+          fontFamily: "inherit",
+          themeCSS: "margin: 1.5rem auto 0;",
+          theme: isDarkTheme ? "dark" : "default",
+        });
+
+        const renderId = `${baseId}-${++renderSeq}`;
+        const { svg } = await mermaid.render(
+          renderId,
+          chart.replaceAll("\\n", "\n")
+        );
+
+        if (!cancelled && containerRef.current) {
+          containerRef.current.innerHTML = svg;
+        }
+      } catch (error) {
+        if (!cancelled) {
+          console.error("Error while rendering mermaid", error);
+        }
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      void renderChart();
+    });
+    observer.observe(htmlElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
+    });
+
+    void renderChart();
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [chart, isVisible, rawId]);
+
+  return <div ref={containerRef} />;
+}
+
+export function BlogMermaid({ chart }: ComponentProps<typeof Mermaid>) {
   const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [baseSize, setBaseSize] = useState<{
@@ -236,7 +318,7 @@ export function BlogMermaid(props: ComponentProps<typeof Mermaid>) {
               : "[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
           )}
         >
-          <Mermaid {...props} />
+          <MermaidDiagram chart={chart} />
         </div>
       </div>
     </div>

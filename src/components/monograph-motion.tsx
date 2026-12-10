@@ -1,9 +1,34 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
+import { useSafeReducedMotion } from "@/lib/use-safe-reduced-motion";
+import { motion } from "framer-motion";
 import React, { useEffect, useRef, useState } from "react";
 
 export const MONOGRAPH_EASE = [0.22, 1, 0.36, 1] as const;
+
+export function PageTransition({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const prefersReducedMotion = useSafeReducedMotion();
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: prefersReducedMotion ? 0 : 0.38,
+        ease: MONOGRAPH_EASE,
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 interface SectionRevealProps {
   children: React.ReactNode;
@@ -16,16 +41,16 @@ export function SectionReveal({
   className,
   delay = 0,
 }: SectionRevealProps) {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 32 }}
+      initial={{ opacity: 0, y: 32 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.12 }}
       transition={{
-        duration: 0.65,
-        delay,
+        duration: prefersReducedMotion ? 0 : 0.65,
+        delay: prefersReducedMotion ? 0 : delay,
         ease: MONOGRAPH_EASE,
       }}
       className={className}
@@ -42,7 +67,7 @@ interface TaglineRevealProps {
 
 export function TaglineReveal({ text, className }: TaglineRevealProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
   const words = text.split(/\s+/);
   const [revealedCount, setRevealedCount] = useState<number>(0);
 

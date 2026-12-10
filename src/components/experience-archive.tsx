@@ -11,7 +11,8 @@ import {
   type WorkSectionKey,
 } from "@/data/resume";
 import { cn, companySlug } from "@/lib/utils";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useSafeReducedMotion } from "@/lib/use-safe-reduced-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -39,7 +40,7 @@ export function ExperienceArchive({
   const [expandedCompany, setExpandedCompany] = useState<string | null>(
     entries[0]?.company ?? null
   );
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useSafeReducedMotion();
 
   return (
     <div className="space-y-3">
