@@ -9,16 +9,27 @@ export function companySlug(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
-export function formatDate(date: string) {
-  let currentDate = new Date().getTime();
-  if (!date.includes("T")) {
-    date = `${date}T00:00:00`;
-  }
-  let targetDate = new Date(date).getTime();
-  let timeDifference = Math.abs(currentDate - targetDate);
-  let daysAgo = Math.floor(timeDifference / (1000 * 60 * 60 * 24));
+export function formatDate(date?: string | Date | null) {
+  if (!date) return "";
 
-  let fullDate = new Date(date).toLocaleString("en-us", {
+  let isoInput = date instanceof Date ? date.toISOString() : String(date).trim();
+  if (!isoInput) return "";
+
+  if (!isoInput.includes("T")) {
+    isoInput = `${isoInput}T00:00:00`;
+  }
+
+  const parsed = new Date(isoInput);
+  const targetDate = parsed.getTime();
+  if (Number.isNaN(targetDate)) {
+    return typeof date === "string" ? date : "";
+  }
+
+  const currentDate = Date.now();
+  const timeDifference = Math.abs(currentDate - targetDate);
+  const daysAgo = Math.floor(timeDifference / (1000 * 60 * 60 * 24));
+
+  const fullDate = parsed.toLocaleString("en-us", {
     month: "long",
     day: "numeric",
     year: "numeric",

@@ -72,21 +72,21 @@ export function ExperienceArchive({
                 <span className="hidden font-mono caption-4 text-muted-foreground sm:inline-block w-6">
                   {String(idx + 1).padStart(2, "0")}
                 </span>
-                <Avatar className="size-11 shrink-0 rounded-lg border border-border bg-background">
+                <Avatar className="size-11 shrink-0 overflow-hidden rounded-lg border border-border">
                   {entry.logoUrl ? (
                     <AvatarImage
                       src={entry.logoUrl}
                       alt={entry.company}
-                      className="object-contain p-1"
+                      className="h-full w-full object-cover"
                     />
                   ) : null}
-                  <AvatarFallback className="rounded-lg caption-3">
+                  <AvatarFallback className="rounded-lg caption-3 font-bold">
                     {entry.company.slice(0, 2).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="title-2 text-foreground">{entry.company}</h3>
+                    <h3 className="title-2 font-bold text-foreground">{entry.company}</h3>
                     {entry.endDate === "Present" ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2 py-0.5 caption-4 text-foreground">
                         <span className="size-1.5 rounded-full bg-accent" />
@@ -158,7 +158,7 @@ export function ExperienceArchive({
                             key={project.name}
                             className="rounded-lg border border-border bg-background p-4 space-y-2"
                           >
-                            <h4 className="title-4 text-foreground">
+                            <h4 className="title-4 font-bold text-foreground">
                               {project.name}
                             </h4>
                             {project.problem ? (
@@ -183,7 +183,7 @@ export function ExperienceArchive({
 
                     {sections.map((section) => (
                       <div key={section.label} className="space-y-1.5">
-                        <h4 className="title-4 text-foreground">
+                        <h4 className="title-4 font-bold text-foreground">
                           {section.label}
                         </h4>
                         <ul className="space-y-1 pl-4 list-disc">

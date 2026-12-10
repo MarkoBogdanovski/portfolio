@@ -3,7 +3,7 @@
 import type {
   CaseStudyBoundaryLayer,
   CaseStudyFlowStep,
-} from "@/data/case-studies";
+} from "@/data/case-study-types";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 

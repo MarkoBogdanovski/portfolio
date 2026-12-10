@@ -1,0 +1,404 @@
+---
+title: "The Complete Field Guide to GraphRAG: Problem, Query Rewriting, Multi-Agent Retrieval, End-to-End Code, and Results"
+description: "A field tested architectural guide and before-and-after code walkthrough covering why flat vector RAG fails, pre-retrieval query rewriting, knowledge graph indexing, multi-agent retrieval orchestration, and production benchmarks."
+date: "2026-10-10"
+tags: ["GraphRAG", "RAG", "Knowledge Graphs", "Multi-Agent Systems", "LLM Architecture", "Python"]
+---
+
+# The Complete Field Guide to GraphRAG: Problem, Query Rewriting, Multi-Agent Retrieval, End-to-End Code, and Results
+
+Standard Retrieval-Augmented Generation (RAG) unlocked private enterprise data for Large Language Models (LLMs), yet it hits a structural ceiling when answers live *between* documents rather than inside a single paragraph. **GraphRAG** solves this by uniting query transformation, vector similarity, knowledge graph traversal, and multi-agent retrieval into a single reasoning pipeline.
+
+---
+
+## Table of Contents
+
+- [Chapter 1: The Problem — Where Flat Vector RAG Breaks Down](#chapter-1-the-problem--where-flat-vector-rag-breaks-down)
+- [Chapter 2: Pre-Retrieval Layer — Query Rewriting & Decomposition](#chapter-2-pre-retrieval-layer--query-rewriting--decomposition)
+- [Chapter 3: Core GraphRAG Architecture & Indexing Pipeline](#chapter-3-core-graphrag-architecture--indexing-pipeline)
+- [Chapter 4: Multi-Agent Retrieval Orchestration](#chapter-4-multi-agent-retrieval-orchestration)
+- [Chapter 5: End-to-End Before & After Walkthrough (Architecture & Code)](#chapter-5-end-to-end-before--after-walkthrough-architecture--code)
+- [Chapter 6: Production Trade-Offs & Scaling Patterns](#chapter-6-production-trade-offs--scaling-patterns)
+- [Chapter 7: Measurable Results & Benchmarks](#chapter-7-measurable-results--benchmarks)
+- [Chapter 8: Implementation Checklist](#chapter-8-implementation-checklist)
+- [Chapter 9: Conclusion](#chapter-9-conclusion)
+
+---
+
+
+
+## Chapter 1: The Problem — Where Flat Vector RAG Breaks Down
+
+Traditional RAG follows a flat recipe: split documents into fixed-size chunks, embed them into dense vectors, and retrieve the top-$k$ closest matches at query time. While fast and inexpensive for direct lookups, this design fails across three critical enterprise workloads:
+
+1. **Multi-Hop Blind Spots:** Answering *"Which Tier-2 suppliers of Battery Pack X operate in regions affected by Tariff Y?"* requires chaining facts across procurement sheets, bill-of-materials tables, and trade filings. Because these documents share little surface-level keyword overlap, vector similarity misses the bridge documents.
+2. **Global Sensemaking Failures:** Asking *"What are the systemic root causes across 50,000 customer incident tickets?"* cannot be answered by stuffing 10 isolated chunks into an LLM prompt. Flat indexes lack a macro-level map of the corpus.
+3. **Fragmented Context & Hallucinations:** When an entity relationship spans multiple documents, retrieving only half of the chain forces the LLM to guess the missing link.
+
+```mermaid
+flowchart LR
+    subgraph FlatRAG["Flat Vector RAG (Isolated Chunks)"]
+        D1["Doc 1: Bill of Materials"] --> C1["Chunk 14"]
+        D2["Doc 2: Supplier Registry"] --> C2["Chunk 89"]
+        D3["Doc 3: Trade Tariffs"] --> C3["Chunk 03"]
+        C1 --> VDB[("Vector Database")]
+        C2 --> VDB
+        C3 --> VDB
+        VDB -->|"Top-k Similarity Only"| Miss["Missing 3-Hop Bridge & Global Themes"]
+    end
+
+    subgraph GraphApproach["GraphRAG (Connected Topology)"]
+        BP["Battery Pack X"] -->|"USES_COMPONENT"| M1["Cell Module Z"]
+        M1 -->|"SUPPLIED_BY"| S1["Tier-2 Supplier A"]
+        S1 -->|"LOCATED_IN"| R1["Region B"]
+        R1 -->|"IMPACTED_BY"| T1["Tariff Y"]
+    end
+```
+
+---
+
+## Chapter 2: Pre-Retrieval Layer — Query Rewriting & Decomposition
+
+Even the strongest knowledge graph underperforms if raw, conversational prompts are sent straight to the retriever. Before touching a vector index or graph database, production systems pass every query through a **Pre-Retrieval Query Rewriting & Decomposition Layer**.
+
+```mermaid
+flowchart TD
+    Q["Raw User Query: 'How did last month's Austin outage affect our Q4 chip shipments?'"]
+    Q --> S1["1. Coreference & Temporal Normalization<br/>'last month' -> 'November 2026' | 'our' -> 'the advertising business'"]
+    S1 --> S2["2. Entity & Relation Query Rewriting<br/>Maps vague prose to canonical entity names & typed edges"]
+    S2 --> S3{"3. Sub-Query Decomposition"}
+    S3 -->|"Sub-Q1 (Graph)"| SQ1["Find fab lines impacted by Nov 2026 Austin outage"]
+    S3 -->|"Sub-Q2 (Graph)"| SQ2["Trace wafer SKUs produced on those fab lines"]
+    S3 -->|"Sub-Q3 (Vector)"| SQ3["Retrieve Q4 customer delay notices for affected SKUs"]
+```
+
+### Key Pre-Retrieval Techniques
+
+- **Coreference & Context Resolution:** Resolves pronouns (*"it"*, *"they"*, *"last quarter"*) using conversation history and metadata before retrieval begins.
+- **Canonical Query Rewriting:** Normalizes aliases and domain acronyms so entity linking maps cleanly onto existing graph nodes.
+- **Sub-Query Decomposition:** Splits multi-part questions into an ordered dependency graph of smaller, verifiable sub-questions.
+- **Step-Back & HyDE Expansion:** Generates broader conceptual queries alongside specific entity queries when exact node names are unknown.
+
+---
+
+## Chapter 3: Core GraphRAG Architecture & Indexing Pipeline
+
+A production GraphRAG system separates heavy graph construction into an **Offline Indexing Plane** while keeping the **Online Query Plane** fast, modular, and auditable.
+
+```mermaid
+flowchart TB
+    subgraph Offline["Offline Indexing Plane"]
+        Raw["Raw Corpus (Docs, PDFs, SQL, APIs)"] --> Extract["Schema-Guided LLM Entity & Relation Extraction"]
+        Extract --> Resolve["Entity Resolution & Deduplication"]
+        Resolve --> KG[("Knowledge Graph Store")]
+        KG --> Cluster["Leiden Community Clustering & Summarization"]
+        Raw --> Embed["Chunk & Summary Embedding"]
+        Cluster --> Embed
+        Embed --> VDB[("Vector Database")]
+    end
+
+    subgraph Online["Online Query Plane"]
+        UserQ["User Query"] --> Rewriter["Query Rewriter & Decomposer"]
+        Rewriter --> Orchestrator["Multi-Agent Retrieval Orchestrator"]
+        KG <--> Orchestrator
+        VDB <--> Orchestrator
+        Orchestrator --> Rerank["Evidence Reranker & Grounded LLM Synthesis"]
+        Rerank --> FinalAns["Auditable Response with Citations"]
+    end
+```
+
+### Indexing Foundations
+
+1. **Schema-Guided Extraction:** Constrain extraction prompts with a clear domain ontology (`FACILITY`, `SUPPLIER`, `COMPONENT`, `IMPACTS`) to prevent noisy, redundant edge types.
+2. **Entity Resolution:** Merge duplicate entities (*"campaign alias"*, *"canonical campaign name"*) using embedding similarity plus deterministic ID matching so reasoning paths stay intact.
+3. **Hierarchical Community Summarization:** Run graph clustering (such as the **Leiden** algorithm) to group densely connected subgraphs and pre-compute executive summaries for dataset-wide questions.
+
+---
+
+## Chapter 4: Multi-Agent Retrieval Orchestration
+
+Single-pass retrieval scripts break down when a query requires both structured path traversal and unstructured text verification. Modern GraphRAG architectures use **Multi-Agent Retrieval**, where a Supervisor agent coordinates specialized retrieval workers and a Critic agent validates completeness.
+
+```mermaid
+flowchart TD
+    Planner["Supervisor / Planner Agent<br/>(Ingests Decomposed Sub-Queries)"]
+    Planner --> GraphAgent["Graph Traversal Agent<br/>Generates Cypher/Gremlin & runs 1-3 hop queries"]
+    Planner --> VectorAgent["Vector & Lexical Search Agent<br/>Pulls exact quotes, tables & timestamps"]
+    Planner --> CommAgent["Community Analyst Agent<br/>Map-reduce over hierarchical summaries"]
+
+    GraphAgent --> Critic["Critic & Verification Agent<br/>Audits path completeness & deduplicates citations"]
+    VectorAgent --> Critic
+    CommAgent --> Critic
+
+    Critic -->|"Missing Hop / Incomplete"| Planner
+    Critic -->|"Verified Subgraph + Evidence"| Synth["Final Synthesizer LLM"]
+```
+
+### Agent Responsibilities
+
+- **Supervisor / Planner Agent:** Routes each decomposed sub-query to the right retrieval tool and decides whether steps run in parallel or sequentially.
+- **Graph Traversal Agent:** Translates entity relationships into structured graph queries, validates syntax against the graph schema, and bounds traversal depth (`1–3 hops`) to avoid context explosion.
+- **Vector & Lexical Agent:** Retrieves exact supporting passages, numerical tables, and primary source quotes linked to discovered nodes.
+- **Community Analyst Agent:** Answers macro-level questions by scanning pre-built community summaries via map-reduce without scanning raw nodes.
+- **Critic / Verification Agent:** Checks whether retrieved evidence actually bridges every hop in the user's question. If a link is missing, it triggers one targeted retry before final synthesis.
+
+---
+
+## Chapter 5: End-to-End Before & After Walkthrough (Architecture & Code)
+
+To make the transformation concrete without naming a real company, platform, advertiser, or product, consider a **generic advertising company** managing campaigns for multiple advertisers across audience segments, creative assets, publishers, and digital placements.
+
+### 5.1 The Composite Scenario & Test Query
+
+> **User Query:** *"Why did the conversion rate decline last month for active campaigns targeting the returning-customer audience, and which creative assets and placements were involved?"*
+
+Answering this accurately requires connecting **four operational data areas**:
+
+1. **Campaign Activity Logs (Unstructured Markdown):** Record that several campaigns targeting the `Returning-Customer Audience` were adjusted during `November 2026`, including changes to budgets, schedules, and creative rotation.
+2. **Campaign Registry (JSON/CSV):** Maps active campaigns to their advertisers, audience segments, creative assets, and placement groups.
+3. **Performance Warehouse (SQL/Docs):** Contains impressions, clicks, conversions, spend, and conversion-rate trends by campaign, creative, audience, and placement.
+4. **Advertising Policy Library (PDF):** Defines internal rules for frequency limits, approved creative usage, audience eligibility, and campaign change approvals.
+
+The example identifiers are fictional placeholders. They represent generic business entities and are not references to actual organizations, brands, or advertising products.
+
+### 5.2 Before: Legacy Flat Vector RAG
+
+In the **Before** architecture, campaign briefs, operational logs, policy documents, and performance summaries are split into fixed-size chunks, embedded into a single vector store, and queried directly with the raw user prompt. Structured relationships in campaign and performance systems are not explicitly represented.
+
+```mermaid
+flowchart LR
+    Q["Raw User Query<br/>'Why did last month's conversion rate decline for the returning-customer audience?'"] --> Embed["Query Embedding Model"]
+    Embed --> VDB[("Single Flat Vector Store<br/>(Campaign Docs, Logs, Policies)")]
+    VDB -->|"Top-k Similarity (k=5)"| Chunks["Retrieved Chunks:<br/>- One campaign activity log<br/>- General audience description<br/>- 3 loosely related report or policy chunks"]
+    Chunks --> LLM["Single-Pass LLM Generator"]
+    LLM --> Out["Incomplete Explanation<br/>(Misses campaign-to-creative-to-placement relationships)"]
+```
+
+#### Before: Python Implementation (`legacy_vector_rag.py`)
+
+```python
+from typing import List
+
+class LegacyVectorRAG:
+    def __init__(self, vector_db, embedder, llm):
+        self.vector_db = vector_db
+        self.embedder = embedder
+        self.llm = llm
+
+    def answer(self, raw_query: str) -> str:
+        # PROBLEM 1: No normalization of relative dates or advertising terminology
+        query_vector = self.embedder.embed(raw_query)
+
+        # PROBLEM 2: Flat top-k search cannot traverse campaign relationships
+        # Campaign, creative, audience, and placement records may use different terms
+        chunks: List[dict] = self.vector_db.similarity_search(
+            vector=query_vector,
+            top_k=5
+        )
+
+        context = "\\n---\\n".join([c["text"] for c in chunks])
+
+        # PROBLEM 3: No verification that all relevant campaign dimensions were found
+        prompt = f"""Answer the question using only the context below.
+Context:
+{context}
+
+Question: {raw_query}
+"""
+        return self.llm.generate(prompt)
+```
+
+### 5.3 After: Query-Rewriting Multi-Agent GraphRAG
+
+In the **After** architecture, the advertising company adds a pre-retrieval query rewriting layer, a hybrid Knowledge Graph + Vector store, and a bounded multi-agent retrieval loop with Critic verification.
+
+The graph models relationships such as:
+
+- `ADVERTISER -> CAMPAIGN`
+- `CAMPAIGN -> AUDIENCE_SEGMENT`
+- `CAMPAIGN -> CREATIVE_ASSET`
+- `CAMPAIGN -> PLACEMENT`
+- `PLACEMENT -> PERFORMANCE_METRIC`
+- `CREATIVE_ASSET -> APPROVAL_POLICY`
+
+This makes it possible to trace performance changes through the operational context that produced them, while retaining source documents and metric records as evidence.
+
+```mermaid
+flowchart TD
+    RawQ["Raw User Query"] --> Rewriter["1. Query Rewriter & Decomposer<br/>Normalizes 'last month' to a date range<br/>Identifies campaign, audience, creative, and placement questions"]
+
+    Rewriter --> Supervisor["2. Supervisor / Planner Agent"]
+
+    Supervisor -->|"Campaign relationships"| GraphAgent["Graph Traversal Agent<br/>Bounded graph queries"]
+    Supervisor -->|"Performance evidence"| VectorAgent["Vector & Lexical Agent<br/>Reports, logs, and source passages"]
+    Supervisor -->|"Cross-campaign patterns"| CommAgent["Community Summary Agent<br/>Summaries of related campaigns and audiences"]
+
+    KG[("Advertising Knowledge Graph<br/>(Advertisers, Campaigns, Audiences, Creatives, Placements)")] <--> GraphAgent
+    VDB[("Vector Store<br/>(Briefs, Reports, Policies, Summaries)")] <--> VectorAgent
+    VDB <--> CommAgent
+
+    GraphAgent --> Critic["3. Critic & Verification Agent<br/>Checks relationships, metrics, and provenance"]
+    VectorAgent --> Critic
+    CommAgent --> Critic
+
+    Critic -->|"Missing Evidence (Max 2 Retries)"| Supervisor
+    Critic -->|"Verified Evidence Chain"| Synth["4. Grounded Synthesizer LLM<br/>(Explanation with source citations)"]
+```
+
+#### After: Python Implementation (`agentic_graphrag.py`)
+
+```python
+import json
+from dataclasses import dataclass
+from typing import Any, Dict, List
+
+@dataclass
+class RetrievalPlan:
+    normalized_query: str
+    graph_subqueries: List[str]
+    vector_subqueries: List[str]
+    requires_global_summary: bool
+
+class QueryRewriter:
+    def __init__(self, llm):
+        self.llm = llm
+
+    def rewrite_and_decompose(self, raw_query: str, current_date: str) -> RetrievalPlan:
+        prompt = f"""Current Date: {current_date}
+Rewrite the user query by resolving relative dates and advertising terminology.
+Decompose it into:
+1. graph_subqueries: advertiser, campaign, audience, creative, and placement relationships
+2. vector_subqueries: specific performance reports, activity logs, and policy lookups
+3. requires_global_summary: boolean for cross-campaign patterns
+
+Return valid JSON.
+Query: {raw_query}
+"""
+        parsed = json.loads(self.llm.generate(prompt))
+        return RetrievalPlan(**parsed)
+
+class GraphTraversalAgent:
+    def __init__(self, graph_db, llm):
+        self.graph_db = graph_db
+        self.llm = llm
+
+    def run(self, subqueries: List[str]) -> List[Dict[str, Any]]:
+        results = []
+        for sq in subqueries:
+            # Generates a read-only, bounded graph query using the advertising schema
+            graph_query = self.llm.generate(
+                f"Generate a read-only graph query (max 3 hops) with source provenance for: {sq}"
+            )
+            records = self.graph_db.execute_read(graph_query)
+            results.extend(records)
+        return results
+
+class VectorSearchAgent:
+    def __init__(self, vector_db, embedder):
+        self.vector_db = vector_db
+        self.embedder = embedder
+
+    def run(self, subqueries: List[str]) -> List[Dict[str, Any]]:
+        chunks = []
+        for sq in subqueries:
+            vec = self.embedder.embed(sq)
+            chunks.extend(self.vector_db.similarity_search(vector=vec, top_k=3))
+        return chunks
+
+class CriticAgent:
+    def __init__(self, llm):
+        self.llm = llm
+
+    def verify(self, plan: RetrievalPlan, evidence: Dict[str, Any]) -> Dict[str, Any]:
+        prompt = f"""Verify whether the retrieved graph paths and text evidence answer
+all campaign, audience, creative, placement, and performance sub-queries.
+Plan: {plan}
+Evidence: {json.dumps(evidence)}
+Return JSON: {{"is_complete": bool, "missing_question": str}}
+"""
+        return json.loads(self.llm.generate(prompt))
+
+class MultiAgentGraphRAG:
+    def __init__(self, rewriter: QueryRewriter, graph_agent: GraphTraversalAgent,
+                 vector_agent: VectorSearchAgent, critic: CriticAgent, synthesizer_llm):
+        self.rewriter = rewriter
+        self.graph_agent = graph_agent
+        self.vector_agent = vector_agent
+        self.critic = critic
+        self.synthesizer_llm = synthesizer_llm
+
+    def answer(self, raw_query: str, current_date: str) -> str:
+        # STEP 1: Normalize the question and decompose it into retrieval tasks
+        plan = self.rewriter.rewrite_and_decompose(raw_query, current_date)
+
+        evidence = {"graph_paths": [], "text_chunks": []}
+
+        # STEP 2: Run bounded retrieval and verify evidence completeness
+        for _attempt in range(2):
+            evidence["graph_paths"].extend(self.graph_agent.run(plan.graph_subqueries))
+            evidence["text_chunks"].extend(self.vector_agent.run(plan.vector_subqueries))
+
+            verdict = self.critic.verify(plan, evidence)
+            if verdict["is_complete"]:
+                break
+
+            # Refine the retrieval plan around the missing relationship or evidence
+            plan.graph_subqueries = [verdict["missing_question"]]
+
+        # STEP 3: Generate an explanation grounded in verified business evidence
+        synthesis_prompt = f"""Explain the performance change using ONLY the verified evidence.
+Distinguish observed metrics from possible contributing factors.
+Cite graph relationship paths and source document or metric record IDs.
+
+Normalized Question: {plan.normalized_query}
+Verified Evidence:
+{json.dumps(evidence, indent=2)}
+"""
+        return self.synthesizer_llm.generate(synthesis_prompt)
+```
+
+### 5.4 Side-by-Side Diff: What Changed and Why
+
+| Architectural Layer | Before (`LegacyVectorRAG`) | After (`MultiAgentGraphRAG`) | Concrete Impact on Advertising Query |
+| :--- | :--- | :--- | :--- |
+| **Input Processing** | Raw user string embedded directly | `QueryRewriter` normalizes dates and decomposes sub-tasks | Converts "last month" into a defined reporting period and separates campaign, audience, creative, placement, and metric lookups |
+| **Data Representation** | Flat, disconnected document chunks | Typed Knowledge Graph + Vector Index + Community Summaries | Connects an advertiser's campaigns to the relevant audiences, creative assets, placements, and performance records |
+| **Retrieval Strategy** | Single `top_k=5` similarity call | Supervisor dispatches graph, vector, and community agents | Traces relationships across systems even when records use different terminology |
+| **Quality Control** | None (single-pass prompt) | `CriticAgent` audits evidence completeness (bounded to 2 retries) | Detects missing campaign dimensions or unsupported explanations before synthesis |
+| **Output & Auditability** | Unverified prose from retrieved chunks | Grounded synthesis with relationship paths, metric records, and source IDs | Separates measured performance changes from hypotheses and provides traceable evidence |
+
+---
+
+## Chapter 6: Production Trade-Offs & Scaling Patterns
+
+| Dimension | Standard Vector RAG | Multi-Agent GraphRAG | Production Mitigation |
+| :--- | :--- | :--- | :--- |
+| **Indexing Cost** | Low (embeddings only) | High (LLM extraction + summaries) | Use compact fine-tuned models for extraction; reserve frontier models for summaries |
+| **Query Latency** | Fast (`100ms – 500ms`) | Moderate (`1.5s – 6s`) | Route simple FAQ queries directly to vector search; run agent branches in parallel |
+| **Incremental Updates** | Simple vector upsert | Graph merges + community drift | Write new nodes/edges in real time; rebuild community clusters on a nightly schedule |
+| **Auditability** | Isolated chunk citations | Explicit entity-relation chains | Store `document_id`, `chunk_id`, and `timestamp` on every graph edge |
+
+---
+
+## Chapter 7: Measurable Results & Benchmarks
+
+Upgrading from baseline Vector RAG to GraphRAG with query rewriting and multi-agent retrieval delivers the largest gains on complex reasoning and analytical workloads:
+
+- **Global Sensemaking Wins:** In published GraphRAG evaluations across large narrative and news corpora, hierarchical community search outperformed naive vector RAG in **comprehensiveness** and **diversity**—winning **70% to 80%+** of head-to-head comparisons on broad thematic questions.
+- **Multi-Hop Recall & Accuracy:** On multi-hop QA benchmarks (such as HotpotQA and enterprise root-cause analysis suites), pairing query decomposition with 2-to-3 hop graph traversal consistently improves answer recall and faithfulness by **15% to 35%** over top-$k$ dense retrieval alone.
+- **Lower Hallucination Rates:** Grounding generation in explicit `(Entity)-[RELATION]->(Entity)` paths verified by a Critic agent significantly cuts unsupported inferences in high-stakes domains like legal discovery, financial compliance, and supply chain risk.
+- **Controlled Runtime Token Usage:** Although indexing requires more upfront compute, querying pre-summarized communities and pruned subgraphs frequently consumes **fewer prompt tokens at query time** than stuffing 20+ raw text chunks into a long-context window.
+
+---
+
+## Chapter 8: Implementation Checklist
+
+1. **Start With Failure Cases:** Collect 25 multi-hop and dataset-wide questions where your existing vector RAG fails. Keep simple lookups on vector search.
+2. **Deploy Query Rewriting First:** Coreference resolution and sub-query decomposition immediately raise recall across both vector and graph stores.
+3. **Enforce Strict Provenance:** Attach source document IDs, chunk offsets, and timestamps to every node and edge so every claim is auditable.
+4. **Cap Agent & Traversal Bounds:** Limit graph traversal to `2–3 hops` and cap Critic reflection loops to `1–2 retries` to protect p95 latency.
+5. **Measure Subgraph Recall Separately:** Evaluate both *retrieval path accuracy* (did agents find the right nodes and edges?) and *generation faithfulness* (did the LLM stick strictly to retrieved evidence?).
+## Chapter 9: Conclusion
+
+GraphRAG extends conventional RAG by combining query rewriting, vector retrieval, knowledge graph relationships, and coordinated agents to answer questions that span disconnected sources. The generic advertising-company implementation demonstrates how these capabilities can connect advertiser, campaign, audience, creative, placement, and performance data into a traceable evidence chain. The result is a more complete and auditable foundation for analysis, while keeping retrieval bounded and generated explanations grounded in source evidence.
+

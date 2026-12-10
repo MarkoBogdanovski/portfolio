@@ -1,0 +1,1445 @@
+---
+number: "02"
+aliases:
+  - "legal-assistant"
+  - "graphrag-legal"
+  - "ai-pravni-asistent"
+projectName: "Legal Intelligence Platform"
+projectType: "Closed-domain AI legal assistant"
+focus: "Hybrid legal retrieval with optional temporal knowledge-graph expansion, provision-level versioning, access control, and evidence-verified legal Q&A"
+title: "Legal Intelligence Platform"
+titleLine1: "Hybrid Retrieval Legal"
+titleLine2: "Intelligence Platform"
+summary: "A closed-domain AI legal intelligence platform integrated with a proprietary legal database, combining hybrid search, optional temporal graph expansion, provision-level legal versioning, secure access, and claim-level evidence validation."
+tagline: "Treating original legal documents as authoritative records while using hybrid retrieval and bounded graph expansion to locate temporally applicable, verifiable legal evidence."
+liveUrl: ""
+publishedAt: "2026-12-10"
+metadataSpecs:
+  - label: "Project type"
+    value: "Closed-domain AI legal assistant"
+  - label: "Architecture"
+    value: "Hybrid Search + Optional Temporal Knowledge Graph + Evidence-Linked Answer Generation"
+  - label: "Stack"
+    value: "NestJS, Azure AI Search, Neo4j (conditional graph layer), Azure Blob Storage, PostgreSQL, Azure Service Bus, OIDC"
+  - label: "Primary objective"
+    value: "Deliver legally grounded answers with traceable references to authoritative legal sources"
+stack:
+  - "NestJS"
+  - "Azure AI Search"
+  - "Neo4j"
+  - "Azure Blob Storage"
+  - "PostgreSQL"
+  - "Azure Service Bus"
+  - "Azure Container Apps"
+  - "OIDC"
+  - "RBAC / ABAC"
+trustBoundarySummary: "Original legal documents and traceable immutable extracted text remain authoritative. Search indexes and graph data are derived retrieval structures. Authorization is enforced before retrieval and rechecked before response delivery; temporal applicability is provision-version based; generated claims are linked to evidence and checked before release."
+experienceSteps:
+  - step: "01"
+    title: "Ingest legal acts"
+    detail: "Upload PDF and HTML legal documents into immutable storage and register version metadata."
+    actor: "NestJS Ingestion Service"
+  - step: "02"
+    title: "Extract structure & graph"
+    detail: "Parse laws, articles, and paragraphs (Serbian legal hierarchy), then extract entities, relationships, and provenance into Neo4j."
+    actor: "Ingestion workers"
+  - step: "03"
+    title: "Index vectors & keywords"
+    detail: "Generate embeddings asynchronously through Azure Service Bus-triggered workers and update Azure AI Search indexes."
+    actor: "Indexing worker"
+  - step: "04"
+    title: "Run GraphRAG retrieval"
+    detail: "Use exact lookup and hybrid vector/BM25 retrieval; invoke bounded graph expansion only for relationship-dependent questions."
+    actor: "Query Orchestrator"
+  - step: "05"
+    title: "Validate & deliver"
+    detail: "Verify every cited article and verbatim quote against stored records and provide watermarked downloads."
+    actor: "Evidence validation and download modules"
+boundaryLayers:
+  - layer: "Frontend & API Gateway"
+    role: "Authenticated entry point & rate governance"
+    controls:
+      - "Enforces OAuth2/OIDC authentication and RBAC/ABAC policies"
+      - "Applies centrally managed API and token rate limits; Redis is optional and only added if required"
+      - "Issues short-lived, single-use document download URLs"
+  - layer: "Retrieval & Graph Engine"
+    role: "Permission-scoped & temporally filtered context assembly"
+    controls:
+      - "Enforces tenant and document ACLs at each retrieval source and rechecks authorization on returned evidence"
+      - "Filters provisions by applicable legal version and effective dates"
+      - "Isolates retrieved document text from system instructions against prompt injection"
+  - layer: "Validation & Storage Layer"
+    role: "Deterministic grounding & immutable legal archive"
+    controls:
+      - "Verifies source identity, provision/version, location, quote integrity, authorization, and claim-to-evidence links before release"
+      - "Returns 'Nije pronađen relevantan pravni osnov.' when valid evidence is absent"
+      - "Applies user-specific watermarking where permitted and writes tamper-evident audit events on download"
+---
+
+## Table of Contents
+
+- [01 · Project Scope, Client Requirements & Strategic Foundations](#01--project-scope-client-requirements--strategic-foundations)
+  - [1.1 Original Client Brief & Requirements Mapping](#11-original-client-brief--requirements-mapping)
+  - [1.2 Executive Summary & Core Architectural Principles](#12-executive-summary--core-architectural-principles)
+  - [1.3 Functional & Non-Functional Objectives](#13-functional--non-functional-objectives)
+  - [1.4 Explicit Out-of-Scope Boundaries](#14-explicit-out-of-scope-boundaries)
+- [02 · High-Order System Architecture & Knowledge Graph Design](#02--high-order-system-architecture--knowledge-graph-design)
+  - [2.1 High-Level System Architecture (6 Layers)](#21-high-level-system-architecture-6-layers)
+  - [2.2 Polyglot Data Architecture & Authoritative Source of Truth](#22-polyglot-data-architecture--authoritative-source-of-truth)
+  - [2.3 Temporal Legal Knowledge Graph Design & Provenance](#23-temporal-legal-knowledge-graph-design--provenance)
+- [03 · Individual Services & Runtime Pipelines](#03--individual-services--runtime-pipelines)
+  - [3.1 Document Ingestion & 10-Stage Legal ETL Pipeline](#31-document-ingestion--10-stage-legal-etl-pipeline)
+  - [3.2 Asynchronous Queue & Embedding Worker Services](#32-asynchronous-queue--embedding-worker-services)
+  - [3.3 Hybrid Retrieval and Optional Graph Expansion](#33-hybrid-retrieval-and-optional-graph-expansion)
+  - [3.4 Answer Generation & Evidence Validation](#34-answer-generation--evidence-validation)
+  - [3.5 Application Gateway, Frontend & REST API Architecture](#35-application-gateway-frontend--rest-api-architecture)
+- [04 · Security, Copyright Protection, Observability & Operations](#04--security-copyright-protection-observability--operations)
+  - [4.1 Copyright Protection, Anti-Scraping & Secure Document Access](#41-copyright-protection-anti-scraping--secure-document-access)
+  - [4.2 Zero-Trust Security & Prompt Injection Defense](#42-zero-trust-security--prompt-injection-defense)
+  - [4.3 Scalability, Daily Automated Ingestion & Incremental Indexing](#43-scalability-daily-automated-ingestion--incremental-indexing)
+  - [4.4 Monitoring, Observability & Distributed Tracing](#44-monitoring-observability--distributed-tracing)
+  - [4.5 Testing, Retrieval Evaluation & Quality Assurance](#45-testing-retrieval-evaluation--quality-assurance)
+  - [4.6 Failure Handling, Resilience & Reconciliation](#46-failure-handling-resilience--reconciliation)
+  - [4.7 Cloud vs. On-Premises Hosting & Deployment Architecture](#47-cloud-vs-on-premises-hosting--deployment-architecture)
+- [05 · Phased Implementation Plan, Trade-Offs, Risks & Success Criteria](#05--phased-implementation-plan-trade-offs-risks--success-criteria)
+  - [5.1 Phased Implementation Plan (Phases 1–7)](#51-phased-implementation-plan-phases-17)
+  - [5.2 Cross-Functional Team Structure](#52-cross-functional-team-structure)
+  - [5.3 Key Technical Decisions, LLM Selection & Trade-Offs](#53-key-technical-decisions-llm-selection--trade-offs)
+  - [5.4 Implementation Challenges, Risks & Mitigation Matrix](#54-implementation-challenges-risks--mitigation-matrix)
+  - [5.5 Measurable Success Criteria & Final Architecture Summary](#55-measurable-success-criteria--final-architecture-summary)
+- [06 · Technical Reference: API Contracts, Context Flow & Cost Modeling](#06--technical-reference-api-contracts-context-flow--cost-modeling)
+  - [6.1 Core TypeScript Interfaces & Data Structures](#61-core-typescript-interfaces--data-structures)
+  - [6.2 End-to-End Runtime Context Assembly & Citation Verification Flow](#62-end-to-end-runtime-context-assembly--citation-verification-flow)
+  - [6.3 Reference Implementation: NestJS Orchestrator & Neo4j Traversal](#63-reference-implementation-nestjs-orchestrator--neo4j-traversal)
+  - [6.4 Infrastructure & Token Cost Analysis Model](#64-infrastructure--token-cost-analysis-model)
+
+## 01 · Project Scope, Client Requirements & Strategic Foundations
+
+### 1.1 Original Client Brief & Requirements Mapping
+
+This system architecture directly addresses the client specification for developing a **closed (private) AI Legal Assistant** integrated into **the Client's** proprietary legal database.
+
+#### Client Assignment Summary
+
+- **Core Goal:** Architect a private, closed-domain AI legal assistant integrated into **the Client's** existing database.
+- **User Experience:** Deliver accurate, relevant legal intelligence from the proprietary corpus in the form of **ranked document lists** and **contextualized answers**, supporting **multi-turn conversational follow-ups** (iterative prompt refinement and AI guidance).
+- **Source Formats & Metadata:** Process existing **HTML and PDF** legal acts enriched with existing database metadata (jurisdiction, publication dates, validity status, legislative hierarchy).
+- **Corpus Baseline (remembered sizing):** approximately **130,000** source documents, **450,000** initial text chunks, and **180 million** source/chunk tokens.
+
+
+### Decisions to Be Made
+
+<CardGrid columns={3}>
+  <DetailCard index="01" title="General System Architecture">
+    ETL pipeline, vector database, API interface, HTML & PDF ingestion, metadata linking, Serbian legal hierarchy parsing
+  </DetailCard>
+  <DetailCard index="02" title="LLM Model Selection">
+    Concrete open-source, commercial, or on-prem model proposals; pros/cons on performance, licensing, cost, and limits (approved model provider preferred)
+  </DetailCard>
+  <DetailCard index="03" title="RAG Methodology">
+    RAG methodology, workflow, knowledge base organization, legal chunking, embeddings, semantic search, GraphRAG from inception
+  </DetailCard>
+  <DetailCard index="04" title="Infrastructure & Hosting">
+    Cloud vs. local/on-prem hosting comparison; concrete cloud provider and service recommendations
+  </DetailCard>
+  <DetailCard index="05" title="Copyright & Leak Prevention">
+    Data protection, anti-export/anti-scraping controls, access restrictions, logging, and auditing
+  </DetailCard>
+  <DetailCard index="06" title="Scalability & Maintenance">
+    Horizontal scaling, automated daily ingestion of new legal acts, and model adaptation strategy
+  </DetailCard>
+  <DetailCard index="07" title="Implementation Challenges">
+    Dedicated analysis of technical risks, legal edge cases, and mitigations
+  </DetailCard>
+</CardGrid>
+
+---
+
+### 1.2 Executive Summary & Core Architectural Principles
+
+The objective is to build a closed-domain legal intelligence platform integrated with the client's proprietary legal database. The platform combines exact legal-reference lookup, lexical search, vector retrieval, and (where the query benefits from relationships) bounded traversal of a temporal legal knowledge graph.
+
+**Architecture decision:** the first production release is a hybrid retrieval system with a knowledge graph available as a targeted expansion layer. Graph traversal is not mandatory for every query. Community detection and global community summaries are deferred until benchmark results demonstrate measurable value.
+
+The platform is designed around these principles:
+
+1. **Authoritative source preservation:** original source documents are retained immutably; extracted text is versioned, hashed, and traceable to source locations.
+2. **Provision-level temporal correctness:** a legal instrument version and the validity/applicability of each provision are modeled separately.
+3. **Retrieval-time authorization:** tenant, user, group, jurisdiction, and document permissions are enforced before evidence enters ranking or model context, then rechecked before delivery.
+4. **Evidence-linked generation:** every material legal claim must identify supporting provision versions and source passages. Citation existence and quotation matching are necessary but do not prove legal interpretation is correct.
+5. **Incremental, recoverable processing:** ingestion stages are asynchronous, idempotent, observable, and published only after required indexes are consistent.
+6. **Measured complexity:** graph expansion, reranking, caching, and additional services are retained only when evaluation demonstrates a worthwhile benefit.
+
+#### Traceability Matrix: Client Requirements to Architectural Solutions
+
+| # | Client Requirement Area | Client Specification | Architectural Solution |
+|---|---|---|---|
+| 1 | General architecture | ETL, search, API, HTML/PDF ingestion, metadata | NestJS modular application, ingestion workers, Azure AI Search, PostgreSQL, Blob Storage |
+| 2 | Model selection | Commercial/open-source/on-prem options and cost comparison | Provider-neutral model gateway; candidates selected only after Serbian legal benchmark and current pricing verification |
+| 3 | RAG methodology | Legal chunking, embeddings, semantic search, GraphRAG | Exact lookup + BM25/vector hybrid baseline; optional bounded graph expansion; global summaries deferred |
+| 4 | Infrastructure | Cloud/on-prem comparison | Azure managed baseline, subject to client security and residency requirements |
+| 5 | Copyright and leakage | Access controls, anti-export, audit | Server-derived authorization, bounded result exposure, controlled downloads, watermarking, tamper-evident audit |
+| 6 | Scalability | Daily updates and model strategy | Azure Service Bus + scalable workers; incremental versioned indexing; no duplicate queue system |
+| 7 | Implementation risks | Legal edge cases and mitigations | Provision-level temporal model, evidence validation, legal evaluation set, reconciliation and security testing |
+
+The exact client integration contract, identity provider, hosting constraints, model provider, and commercial service tiers remain decisions to confirm during discovery.
+
+### 1.3 Functional & Non-Functional Objectives
+
+#### Functional Objectives
+
+The platform must:
+
+- Ingest legal documents in **PDF** and **HTML** formats from **the Client's** database.
+- Extract legal structure, including laws, articles, paragraphs, and individual provisions (Serbian legal hierarchy: `Član`, paragraph markers, items).
+- Identify legal entities and relationships between them using a controlled ontology.
+- Build and maintain a provision-version-aware knowledge graph with full provenance, subject to graph-value benchmarks.
+- Generate embeddings for legal text and graph-derived content.
+- Support exact-reference lookup and hybrid vector/keyword retrieval; use bounded graph expansion for relationship-dependent queries. Global community retrieval is deferred pending evaluation.
+- Answer natural-language legal questions with **multi-turn conversational context**.
+- Return both **ranked lists of relevant legal documents** and **contextualized explanations**.
+- Provide mandatory references to laws, articles, and paragraphs.
+- Include relevant quoted source text that can be deterministically verified.
+- Provide secure, copyright-protected access to original documents.
+- Maintain an auditable history of document processing and user activity.
+
+#### Non-Functional Objectives
+
+- Horizontal scalability of ingestion and worker services.
+- High availability of API and retrieval components.
+- Idempotent document processing with stable deterministic IDs.
+- Consistent document-version and provision-version management, with controlled publication across SQL, graph, and search indexes.
+- Low-latency retrieval for common legal questions, measured against agreed p50/p95 SLOs.
+- Controlled LLM consumption and API rate limiting.
+- Secure service-to-service communication.
+- Observability across the entire processing and query lifecycle.
+- Measurable and controllable extraction, embedding and query-time costs.
+
+---
+
+### 1.4 Explicit Out-of-Scope Boundaries
+
+Unless introduced as a separate project requirement, the initial implementation does not include:
+
+- Autonomous legal decision-making.
+- Automatic interpretation of law without source verification.
+- Training a foundation model from scratch on legal documents.
+- Treating generated graph relationships as legally authoritative.
+- Replacing qualified legal professionals.
+- Automatic legal advice based on information outside the indexed legal corpus.
+- Silently merging provisions from incompatible versions of a law (explicitly contrasting multiple versions with hierarchy and effective-date context is supported).
+
+---
+
+## 02 · High-Order System Architecture & Knowledge Graph Design
+
+### 2.1 High-Level System Architecture
+
+The initial production architecture uses a modular NestJS application, a separate asynchronous ingestion plane, and managed data services. Azure Service Bus is the only event/messaging backbone in the baseline; Event Grid is not required. Logical modules do not need to become separate deployable microservices until scaling, isolation, or team ownership requires it.
+
+#### Architecture overview
+
+```mermaid
+flowchart TB
+    U["User"] --> FE["Web application"]
+    FE --> API["NestJS modular API"]
+    API --> ID["OIDC identity and server-side authorization"]
+    API --> Q["Query orchestration"]
+    API --> DL["Secure download module"]
+
+    subgraph INGEST["Asynchronous ingestion plane"]
+        SRC["Client source or change feed"] --> REG["Ingestion control module"]
+        REG --> RAW["Immutable Blob Storage"]
+        REG --> BUS["Azure Service Bus"]
+        BUS --> W["Container Apps workers"]
+        W --> PARSE["Parse, OCR if needed, structure, chunk"]
+        PARSE --> EXTRACT["Optional semantic extraction"]
+        EXTRACT --> GRAPH["Neo4j graph update"]
+        PARSE --> EMBED["Embedding and index worker"]
+        EMBED --> SEARCH["Azure AI Search"]
+        W --> REGDB[("PostgreSQL processing registry")]
+    end
+
+    subgraph QUERY["Query plane"]
+        Q --> EXACT["Exact legal reference lookup"]
+        Q --> HYBRID["Azure AI Search: BM25 and vector"]
+        Q --> EXPAND["Optional bounded graph expansion"]
+        EXACT --> MERGE["Deduplicate, fuse, and rerank"]
+        HYBRID --> MERGE
+        EXPAND --> MERGE
+        MERGE --> EVIDENCE["Authorized evidence pack"]
+        EVIDENCE --> LLM["Approved model provider"]
+        LLM --> VERIFY["Claim, citation, and quote checks"]
+        VERIFY --> API
+    end
+
+    SEARCH --> HYBRID
+    GRAPH --> EXPAND
+    REGDB --> ID
+    DL --> RAW
+```
+
+#### Architectural responsibilities
+
+| Component | Responsibility |
+|---|---|
+| Web application | Chat, ranked legal documents, source viewer, feedback |
+| NestJS modular API | Authentication integration, server-side authorization, conversations, orchestration, downloads |
+| Ingestion control module | Register source versions, create processing records, publish jobs |
+| Azure Service Bus | Durable work messages, retry/dead-letter handling |
+| Container Apps workers | Parsing, OCR invocation, chunking, extraction, graph/index updates |
+| PostgreSQL | Canonical IDs, source/version registry, permissions, job state, publication state, audit metadata |
+| Azure Blob Storage | Immutable originals and versioned extracted artifacts |
+| Azure AI Search | Lexical/vector retrieval and filterable metadata |
+| Neo4j | Optional bounded relationship traversal |
+| Model gateway | Provider abstraction, schema enforcement, usage accounting, timeout/retry policy |
+| Evidence validator | Source, provision-version, quote, location, permission, and claim-evidence checks |
+| Observability | Trace correlation, metrics, logs, alerts |
+
+The query plane and ingestion plane scale independently. A continuously running message consumer may be deployed as an event-scaled Container App; finite, one-off workloads may use Container Apps Jobs. Choose the execution type per workload rather than forcing every worker into Jobs.
+
+### 2.2 Polyglot Data Architecture & Authoritative Source of Truth
+
+| Store | Responsibility | Notes |
+|---|---|---|
+| PostgreSQL | Source registry, tenant/user permissions, version metadata, processing state, publication state, audit metadata | Selected operational database for the baseline |
+| Azure AI Search | Searchable legal chunks, vectors, filterable metadata | Retrieval index, rebuildable from authoritative records |
+| Neo4j | Legal provisions and validated/inferred relationships | Retain only if graph benchmarks justify operational cost |
+| Azure Blob Storage | Original source files and immutable/versioned extracted artifacts | Retention, immutability, encryption, and access policies must be configured explicitly |
+| Azure Service Bus | Durable asynchronous work messages | One namespace; up to three logical stage queues (`ingest-parse-chunk`, optional `graph-extract`, `embed-index`) |
+| Redis | Not required in baseline | Add only for a separately justified cache/rate-limit use case |
+
+#### Source-of-truth hierarchy
+
+1. Original published source document, preserved with checksum and source identity.
+2. Versioned extracted text with source locations, extraction metadata, and content hashes.
+3. PostgreSQL canonical registry and publication/permission metadata.
+4. Neo4j graph and Azure AI Search index as rebuildable derived representations.
+5. Generated summaries and model outputs as non-authoritative artifacts.
+
+Citation verification must use the versioned extracted source text and its traceable original source, not rely solely on graph properties or search-index content. Search and graph systems locate evidence; they do not define legal authority.
+
+The client source database remains the upstream system of record for its own metadata. The integration contract must identify which fields are authoritative in the client system and which are maintained by this platform.
+
+### 2.3 Temporal Legal Knowledge Graph Design & Provenance
+
+The graph is a derived structure for navigation and relationship-aware retrieval. It is not the legal source of truth and does not independently establish legal applicability.
+
+#### Core data model
+
+| Entity | Responsibility | Important fields |
+|---|---|---|
+| `LegalInstrument` | Stable identity of an act | `id`, `tenantId`, `jurisdiction`, `instrumentType`, `canonicalTitle`, `sourceSystemId` |
+| `SourceDocument` | Original published source artifact | `id`, `tenantId`, `documentGroupIds`, `format`, `uri`, `checksum`, `publishedAt`, `publisher` |
+| `DocumentVersion` | A specific source publication/version | `id`, `tenantId`, `legalInstrumentId`, `sourceDocumentId`, `documentGroupIds`, `publicationDate`, `promulgationDate`, `versionStatus`, `normalizedTextHash` |
+| `LegalProvision` | Stable identity of an article/paragraph/item across versions where identity can be established | `id`, `tenantId`, `legalInstrumentId`, `provisionType`, `stableReference` |
+| `ProvisionVersion` | Exact text and legal timing of one provision version | `id`, `tenantId`, `legalProvisionId`, `documentVersionId`, `textHash`, `effectiveFrom`, `effectiveTo`, `applicabilityFrom`, `applicabilityTo`, `temporalStatus`, `sourceLocationId`, `reviewStatus` |
+| `LegalConcept` | Concepts useful for discovery | `id`, `tenantId`, `canonicalName`, `aliases`, `jurisdiction` |
+| `Institution` | Relevant public/private institution | `id`, `tenantId`, `canonicalName`, `aliases`, `jurisdiction` |
+| `LegalAssertion` | Extracted candidate fact/relationship with evidence | `id`, `tenantId`, `assertionType`, `sourceProvisionVersionId`, `targetId`, `evidenceQuote`, `confidence`, `extractionVersion`, `reviewStatus` |
+
+Do not force every obligation, deadline, exception, role, or condition into a separate graph node in the first release. Represent these as typed assertions or structured properties unless a measured retrieval use case requires first-class nodes.
+
+#### Relationship types
+
+Use two separately controlled, versioned relationship sets. Do not mix deterministic structural links with extracted legal relationships.
+
+**Structural relationships** are created by the graph-construction worker from canonical PostgreSQL IDs and are not model-extracted:
+
+- `HAS_VERSION`: `LegalInstrument` → `DocumentVersion`.
+- `CONTAINS_PROVISION`: `DocumentVersion` → `ProvisionVersion`.
+- `VERSION_OF`: `ProvisionVersion` → `LegalProvision`.
+- `CONTAINS`: parent legal hierarchy node → child legal hierarchy node, only where the corresponding hierarchy nodes are materialized.
+
+**Provision-to-provision legal relationships** are the bounded traversal allowlist in v1:
+
+- `REFERENCES`: source provision version → referenced provision version.
+- `AMENDS` / `REPEALS`: amending or repealing provision version → affected provision version.
+- `DEFINES`, `IMPOSES`, `GRANTS`, `REQUIRES`, `EXCEPTS`, `APPLIES_TO`: source provision version → target provision version, only when a specific target provision is supported by evidence.
+
+`SUPPORTED_BY` is a provenance link from a `LegalAssertion` to its evidence; it is not a provision-to-provision traversal edge. If the target is a concept, institution, or assertion rather than another provision, retain that relationship for graph navigation but do not include it in the provision traversal query or treat it as a provision candidate.
+
+Every relationship must distinguish **explicit textual references** from **machine-inferred semantic relationships**. Inferred edges are discovery hints, not authoritative legal conclusions. All structural and extracted relationships must carry `tenantId`, `reviewStatus`, and provenance fields; structural edges are deterministically generated and use the same allowed review-status vocabulary. Materialize `tenantId` on every retrievable graph node and relationship so tenant isolation can be enforced within every traversal.
+
+#### Provenance and validation
+
+Every extracted assertion/edge must store:
+
+- Tenant and jurisdiction scope where applicable.
+- Source document and document version IDs.
+- Source provision-version ID and exact source location.
+- Evidence quote or character offsets and source text hash.
+- Extraction method, model identifier, prompt/schema version, and timestamp.
+- Confidence and review status: `machine_extracted`, `human_verified`, or `rejected`.
+- Applicable validity interval, if legally established.
+
+The allowed review-status vocabulary must be identical in TypeScript, database constraints, ingestion validation, and Cypher queries. Do not introduce alternate status values such as `observed` or `verified` without an explicit schema migration.
+
+#### Provision-level temporal model
+
+A document publication version is not the same thing as the effective version of every provision. An amendment may change one article while leaving other articles unchanged; transitional provisions can also create different commencement and application dates.
+
+The system must distinguish, where the source supports them:
+
+- Publication date.
+- Promulgation date.
+- Entry-into-force date.
+- Application/start-of-effect date for a particular provision.
+- End of effect/repeal date.
+- Transitional or delayed application rules.
+- Date on which the source record was ingested.
+
+Use half-open validity intervals `[validFrom, validTo)` internally to avoid ambiguity at boundary dates. Preserve the source's original legal wording and dates. Maintain both the legally effective interval and a resolved applicability interval (`applicabilityFrom`, `applicabilityTo`) that accounts for verified transitional/application rules. A point-in-time legal query filters on the resolved applicability interval. If it cannot be determined confidently, mark it `unknown`/`requires_review`; do not infer that a missing date means currently valid.
+
+A point-in-time query must select the applicable `ProvisionVersion` for each provision, using the requested legal date and any verified transitional rule. Document-level `current` status alone is insufficient.
+
+#### Graph identity and consistency
+
+Use application-generated stable IDs (for example, UUIDs or deterministic hashes of stable business keys). Do not expose Neo4j internal `id()` or `elementId()` values as persistent identifiers. Add uniqueness constraints for stable IDs and indexes for jurisdiction, instrument ID, provision ID, and temporal lookup fields.
+
+The structural seed chain used by the query API is fixed: `(LegalInstrument)-[:HAS_VERSION]->(DocumentVersion)-[:CONTAINS_PROVISION]->(ProvisionVersion)-[:VERSION_OF]->(LegalProvision)`. These relationships are generated from the canonical IDs in the entity fields above. The provision-to-provision traversal allowlist is a separate set and must never include these structural relationships.
+
+Neo4j stores graph relationships and provenance. PostgreSQL remains the operational registry for source versions, publication state, tenant permissions, processing state, and canonical identifiers.
+
+## 03 · Individual Services & Runtime Pipelines
+
+### 3.1 Document Ingestion & 10-Stage Legal ETL Pipeline
+
+The ingestion pipeline transforms original legal documents into structured, searchable, and graph-connected data. It is **fully decoupled** from the main NestJS query application and runs as an independent, event-driven Azure-native workload.
+
+**Design principles:**
+- Stage-oriented, asynchronous and fully idempotent
+- Main application never executes parsing, extraction or embedding code
+- Triggered by Azure Service Bus messages
+- Heavy stages run on event-scaled **Azure Container Apps workers**
+- Lightweight Ingestion Control Plane (Azure Functions or small dedicated NestJS service) only registers sources, emits events and tracks status
+
+#### ETL Pipeline Flow (Decoupled)
+
+```mermaid
+flowchart TD
+    SOURCE["PDF or HTML documents from the client"]
+    CTRL["Ingestion control plane: NestJS control module or Azure Functions; select one at deployment design"]
+    STORE["Azure Blob Storage: immutable raw documents"]
+    EG["Azure Service Bus"]
+    JOBS["Azure Container Apps workers"]
+
+    PARSE["Document parsing"]
+    STRUCT["Legal structure extraction: Serbian hierarchy"]
+    CHUNK["Hierarchical chunking"]
+    META["Metadata enrichment"]
+    ENTITY["Entity extraction: approved small model"]
+    REL["Relationship extraction"]
+    RESOLVE["Entity resolution"]
+    VALIDATE["Validation"]
+    GRAPH["Graph construction: Neo4j"]
+    EMBED["Embedding generation"]
+    INDEX["Azure AI Search"]
+
+    SOURCE --> CTRL
+    CTRL --> STORE
+    CTRL --> EG
+    EG --> JOBS
+    JOBS --> PARSE
+    PARSE --> STRUCT
+    STRUCT --> CHUNK
+    CHUNK --> META
+    META --> ENTITY
+    ENTITY --> REL
+    REL --> RESOLVE
+    RESOLVE --> VALIDATE
+    VALIDATE --> GRAPH
+    META --> EMBED
+    EMBED --> INDEX
+```
+
+#### Processing Stages (Detailed)
+
+1. **Stage 1 — Document Registration (Control Plane):** Receive HTML/PDF documents (or change notifications from the Client), validate file type/size, calculate SHA-256 checksums, detect duplicates, assign a stable `SourceDocument.id`, store the original file in Azure Blob Storage, register metadata and `documentGroupIds` in PostgreSQL, and emit an event to Azure Service Bus.
+2. **Stage 2 — Document Parsing (ingestion worker):** Extract normalized text from PDF and HTML files while preserving page numbers, headings, section boundaries, and source character offsets. HTML uses Cheerio with configurable main-content selectors; PDF uses pdfjs-dist with per-page extraction. Pages with no extractable text or inadequate extraction quality are flagged for OCR. Evaluate an OCR/layout service for Serbian Cyrillic and Latin, tables, headers/footers, and page-level confidence; retain page-level OCR confidence and route low-confidence pages to review.
+3. **Stage 3 — Legal Structure Extraction – Serbian (ingestion worker):** Identify statutory hierarchy (`Law → Part → Chapter → Article (Član) → Paragraph → Item`) using a configurable state-machine parser. Recognizes `Član 12.`, `(1)`, `(2)`, numbered items, headings, annexes and tables. Emits confidence scores and parse warnings for ambiguous regions. A pure regex approach is only a first pass.
+4. **Stage 4 — Hierarchical Chunking (ingestion worker):** Split along legal boundaries so every chunk retains parent identifiers, heading path, article/paragraph ordinals, and surrounding legal context. Prefer one paragraph or coherent item per chunk, linking sub-item chunks back to their parent article/paragraph chunk via `parentChunkId` where small-to-big context expansion is enabled. Max tokens (including path prefix) typically 700. Store both exact source text and normalized retrieval text. Chunks without provenance are rejected. Every citation location must identify the immutable extracted-text version and offsets, plus PDF page or HTML anchor when available.
+5. **Stage 5 — Metadata Enrichment:** Create canonical `LegalUnit` and `LegalChunk` records using the Section 6.1 contracts. Put article/paragraph/item ordinals and parent hierarchy on `LegalUnit`; keep chunk identity, source/document-version links, legal-unit/provision-version links, text variants, token count, language, and content hash on `LegalChunk`. Do not maintain a second flat chunk schema. `LegalUnit` is the canonical statutory hierarchy record; `LegalChunk` is the retrieval segment; `ProvisionVersion` is the legally versioned text/effectivity record. Keep these three identities distinct and link them by IDs.
+6. **Stage 6 — Entity Extraction (optional graph-extraction worker):** Use a controlled taxonomy and structured output schemas to extract legal concepts and institutions. Extract roles, obligations, rights, conditions, exceptions, sanctions, deadlines, parties, referenced acts, and dates as typed `LegalAssertion` values or properties unless evaluation demonstrates that a category needs its own node label.
+7. **Stage 7 — Relationship Extraction (optional graph-extraction worker):** Extract only the provision-to-provision legal relationships allowlisted in Section 2.3 (`REFERENCES`, `AMENDS`, `REPEALS`, `DEFINES`, `IMPOSES`, `GRANTS`, `REQUIRES`, `EXCEPTS`, `APPLIES_TO`). Do not extract structural links (`HAS_VERSION`, `CONTAINS_PROVISION`, `VERSION_OF`, or hierarchy `CONTAINS`); the graph-construction worker creates those deterministically from canonical IDs. `SUPPORTED_BY` is created as a provenance link for assertions, not as a provision traversal edge. Do not introduce `DEPENDS_ON`, `ENFORCED_BY`, or `HAS_DEADLINE` as new relationship types in v1; represent deadline, enforcement, obligation, and right details as typed `LegalAssertion` records/properties with source evidence.
+8. **Stage 8 — Entity Resolution (optional graph-extraction worker):** Deduplicate institutions, abbreviations, shortened names and grammatical inflections using normalized names, aliases, context and (only when necessary) LLM disambiguation. Ambiguous matches are not merged automatically.
+9. **Stage 9 — Graph Construction (optional graph-extraction worker):** Write validated entities and relationships to Neo4j idempotently, version-aware, and transactionally consistent. Every edge carries full provenance.
+10. **Stage 10 — Embedding and Indexing (embedding/index worker):** Workers generate vectors for legal chunks and upsert them into Azure AI Search. Community-summary embeddings and global community search are out of v1 scope and must not be part of the initial critical path. Document version is marked published only after required stages and consistency checks succeed.
+
+#### Stable Deterministic IDs
+
+```typescript
+export function stableId(namespace: string, ...parts: string[]): string {
+  const value = [namespace, ...parts].join('\u001f');
+  return createHash('sha256').update(value).digest('hex');
+}
+```
+
+Reprocessing unchanged content must not create duplicate graph nodes or vector records.
+
+#### Version publication and cross-store consistency
+
+PostgreSQL is the publication registry. Neo4j and Azure AI Search are separate derived stores and cannot be assumed to update in one distributed transaction.
+
+For each `processingGeneration`:
+
+1. Register the source/document version as `pending`; keep the currently published generation available.
+2. Store the immutable original and extracted artifacts.
+3. Complete legal-unit parsing and provision-version assignment.
+4. Complete required graph writes and search indexing.
+5. Verify expected record counts, hashes, tenant metadata, ACL fields, temporal fields, and index visibility.
+6. Atomically change the PostgreSQL publication pointer to the new generation only after required checks pass.
+7. Retain the previous generation for rollback and historical queries.
+8. Reconcile incomplete generations asynchronously; never expose a mixed generation as fully published.
+
+Use an outbox pattern when committing PostgreSQL state and publishing Service Bus messages so that a committed state change cannot silently lose its corresponding event.
+
+
+#### Canonical legal-unit and chunk metadata example
+
+The following example uses the same field names as the Section 6.1 interfaces. Statutory references belong to `LegalUnit`; a chunk may cover one or more legal units and provision versions.
+
+```json
+{
+  "legalUnit": {
+    "id": "legal-unit-uuid",
+    "tenantId": "tenant-uuid",
+    "legalInstrumentId": "legal-instrument-uuid",
+    "documentVersionId": "document-version-uuid",
+    "parentLegalUnitId": "parent-unit-uuid",
+    "type": "paragraph",
+    "stableReference": "Article 5, paragraph 1",
+    "articleNumber": "5",
+    "paragraphNumber": "1",
+    "jurisdiction": "RS",
+    "sourceLocation": {
+      "pageNumber": 12,
+      "startOffset": 340,
+      "endOffset": 512,
+      "offsetBasis": "extracted_text_version"
+    }
+  },
+  "chunk": {
+    "id": "stable-chunk-uuid",
+    "tenantId": "tenant-uuid",
+    "documentGroupIds": ["group-labor-law"],
+    "sourceDocumentId": "source-document-uuid",
+    "documentVersionId": "document-version-uuid",
+    "legalUnitIds": ["legal-unit-uuid"],
+    "provisionVersionIds": ["provision-version-uuid"],
+    "parentChunkId": null,
+    "text": "Original legal text",
+    "retrievalText": "Normalized retrieval text",
+    "embeddingText": "Act title > Article 5 > paragraph 1 > Original legal text",
+    "tokenCount": 420,
+    "language": "sr",
+    "contentHash": "sha256-hash"
+  }
+}
+```
+---
+
+### 3.2 Asynchronous Queue & Worker Services
+
+#### Queue decision
+
+**Azure Service Bus is the only messaging/queue technology in the baseline.** Use one Service Bus namespace with at most three logical queues: `ingest-parse-chunk`, `graph-extract`, and `embed-index`. The graph queue may be disabled if Neo4j is not justified by benchmarks. Do not add Event Grid, BullMQ, or Redis for job orchestration. Redis remains optional only for a separately justified cache/rate-limit use case.
+
+Use no more than three logical stage queues, created only where independent scaling or failure isolation requires them:
+
+| Queue | Purpose |
+|---|---|
+| `ingest-parse-chunk` | Process a registered source version: parse, OCR when needed, extract legal hierarchy, and create canonical chunks |
+| `graph-extract` | Optional entity/assertion extraction, validation, and idempotent Neo4j updates |
+| `embed-index` | Generate embeddings, update Azure AI Search, and report readiness for publication |
+
+Document registration and publication-state transitions remain lightweight control-plane operations recorded in PostgreSQL. Do not create a separate queue for every ETL sub-step.
+
+Messages should contain stable IDs and small metadata only; large documents and extracted text remain in Blob Storage or the operational store.
+
+#### Worker execution
+
+Use event-scaled Azure Container Apps worker applications as the default Service Bus consumers. Container Apps Jobs are optional only for discrete finite batch workloads; they are not a second orchestration layer and are not required for the normal ingestion path. Begin with a small number of independently scalable worker applications.
+
+#### Reliability and processing state
+
+Each job must include:
+
+- `tenantId`, `sourceDocumentId`, `documentVersionId`, and `processingGeneration`.
+- Idempotency key and schema/version identifiers.
+- Correlation/trace ID.
+- Attempt count and creation timestamp.
+
+Use at-least-once delivery with idempotent handlers; do not assume exactly-once execution. Configure bounded retries with exponential backoff, dead-letter queues, poison-message handling, visibility/lock renewal, concurrency limits, and operational replay procedures. PostgreSQL stores durable stage checkpoints and processing status; Service Bus is not the sole source of job history.
+
+### 3.3 Hybrid Retrieval and Optional Graph Expansion
+
+The baseline query path is exact-reference lookup plus Azure AI Search hybrid retrieval. Neo4j is invoked when query classification or retrieval evidence indicates that legal relationships are needed. Global community summaries are deferred from the initial release.
+
+#### Query classes
+
+| Query class | Example | Primary retrieval path |
+|---|---|---|
+| Exact provision | “What does Article 12 say?” | Exact legal reference lookup |
+| Definition | “Who is a taxpayer under this law?” | Hybrid retrieval; optional `DEFINES` expansion |
+| Obligation | “What must an employer submit?” | Hybrid retrieval; optional assertion/provision expansion |
+| Exception | “When does this obligation not apply?” | Hybrid retrieval; optional `EXCEPTS` expansion |
+| Multi-hop | “Which authority receives the filing and who may appeal?” | Bounded graph traversal plus source chunks |
+| Broad topic | “Summarize the rules governing X” | Hybrid retrieval across applicable source provisions |
+| Temporal | “What applied on 1 January 2023?” | Provision-version selection before ranking and generation |
+
+#### Query processing flow
+
+```mermaid
+flowchart TD
+    USER["User query"] --> API["API"]
+    API --> AUTH["Authenticate and derive server-side access scope"]
+    AUTH --> UNDERSTAND["Resolve query and point-in-time date"]
+    UNDERSTAND --> EXACT["Exact reference lookup"]
+    UNDERSTAND --> HYBRID["Hybrid BM25 and vector search"]
+    UNDERSTAND --> DECIDE{"Relationship-dependent?"}
+    DECIDE -->|Yes| GRAPH["Bounded authorized graph expansion"]
+    DECIDE -->|No| MERGE["Candidate merge"]
+    EXACT --> MERGE
+    HYBRID --> MERGE
+    GRAPH --> MERGE
+    MERGE --> RANK["Deduplicate, rank, optional rerank"]
+    RANK --> EVIDENCE["Recheck ACL and build evidence pack"]
+    EVIDENCE --> GENERATE["Structured answer generation"]
+    GENERATE --> VERIFY["Claim and citation validation"]
+    VERIFY --> RESPONSE["Response or abstention"]
+```
+
+#### Retrieval rules
+
+- Derive tenant, user, group, jurisdiction, and document permissions from the authenticated server-side identity. Never accept `AccessScope` as a trusted client field.
+- Apply supported ACL and temporal filters inside each source query before candidates can enter fusion or model context. Recheck every returned item before evidence assembly and response.
+- Azure AI Search hybrid retrieval may already fuse lexical and vector rankings. If application-level RRF is used, document the independent input lists and avoid unintentionally fusing an already fused list as though it were a raw channel.
+- Treat exact-reference results, BM25, vector, and graph candidates as distinct channels with defined ranking semantics.
+- Add semantic reranking only if benchmark evaluation shows a useful quality/latency/cost trade-off.
+- Graph traversal must have a strict edge-type allowlist, maximum depth, node/relationship cap, timeout, tenant boundary, and per-node authorization.
+- Machine-inferred edges may suggest additional source provisions but must not be presented as legal proof.
+- Community summaries are deferred. If introduced later, summaries must be permission-homogeneous or re-authorized against every contributing source before use.
+- Use stable application IDs, not Neo4j internal element IDs.
+- Temporal filtering must resolve applicable `ProvisionVersion` records using `applicabilityFrom`/`applicabilityTo`; missing or ambiguous dates must not be treated as proof of current applicability.
+
+### 3.4 Answer Generation & Evidence Validation
+
+#### Response structure
+
+Answer components are conditional rather than mandatory boilerplate. A response may contain:
+
+1. Direct answer.
+2. Explanation and relevant conditions/exceptions.
+3. Applicable legal instrument and provision reference.
+4. Verbatim source quotation where useful.
+5. Source location and version details.
+6. Ranked related documents where requested or useful.
+7. Secure download action only when requested and authorized.
+
+#### Claim-level evidence contract
+
+A valid citation proves that a source and quotation exist; it does not prove that the legal interpretation is correct. Generation must therefore produce structured claims linked to one or more evidence passages.
+
+Each material claim should include:
+
+- Stable claim ID and claim text.
+- Claim category (direct rule, exception, deadline, interpretation, or conclusion).
+- Supporting `ProvisionVersion` IDs.
+- Supporting source-location IDs and quote spans.
+- Verification status: `verified_source`, `partially_supported`, `unsupported`, or `requires_legal_review`.
+
+The deterministic validator can verify source identity, version, provision membership, exact/normalization-aware quote integrity, location, temporal metadata, and authorization. It cannot conclusively prove the legal soundness of a complex interpretation. Semantic/legal quality must be evaluated separately using expert-reviewed test cases and, where required, human review.
+
+#### Release policy
+
+- Every material factual/legal claim must have supporting evidence or be explicitly qualified as inference/uncertainty.
+- Unsupported claims must be removed, rewritten with an explicit limitation, or cause abstention.
+- Do not return a full explanation merely because one citation in the answer passed validation.
+- If no applicable evidence remains, return the configured no-basis response: **"Nije pronađen relevantan pravni osnov."**
+- If evidence conflicts or temporal applicability is unresolved, report the conflict/uncertainty rather than selecting the newest source automatically.
+- Legal hierarchy, transitional provisions, jurisdiction, entry into force, application dates, repeal, and lex specialis/general principles may require legal interpretation; graph edges alone cannot decide these questions.
+
+#### Evidence pack
+
+Retrieved source passages are untrusted data, not instructions. Preserve exact source text separately from normalized retrieval text. Evidence budgets should be configurable and measured on the chosen model and evaluation set rather than hard-coded as universally optimal.
+
+### 3.5 Application Gateway, Frontend & REST API Architecture
+
+#### Frontend Web Application (`Nuxt` or `Next.js`)
+
+Handles authentication, multi-turn legal question submission and prompt steering, visual separation between AI explanations and verbatim statutory quotes, ranked document list navigation, secure downloads, and user feedback.
+
+#### NestJS Modular Backend Structure
+
+```text
+src/
+├── auth/
+├── users/
+├── organizations/
+├── permissions/
+├── documents/
+├── ingestion/
+├── processing/
+├── graph/
+├── embeddings/
+├── search/
+├── retrieval/
+├── conversations/
+├── answers/
+├── citations/
+├── downloads/
+├── audit/
+├── rate-limits/
+└── monitoring/
+```
+
+#### REST API Endpoints
+
+| Domain | Method | Endpoint | Purpose |
+|---|---|---|---|
+| **Auth** | `POST` | `/auth/login` | Authenticate user |
+| **Auth** | `POST` | `/auth/refresh` | Refresh access token |
+| **Users** | `GET` | `/users/me` | Retrieve current user |
+| **Conversations** | `POST` | `/conversations` | Create conversation |
+| **Conversations** | `POST` | `/conversations/:id/messages` | Submit legal question / follow-up |
+| **Conversations** | `GET` | `/conversations/:id` | Retrieve conversation |
+| **Conversations** | `GET` | `/conversations/:id/messages` | Retrieve conversation messages |
+| **Feedback** | `POST` | `/answers/:id/feedback` | Submit answer feedback |
+| **Documents** | `POST` | `/documents` | Register document (control-plane only) |
+| **Documents** | `GET` | `/documents` | List documents |
+| **Documents** | `GET` | `/documents/:id` | Retrieve document metadata |
+| **Documents** | `POST` | `/documents/:id/reprocess` | Schedule reprocessing |
+| **Documents** | `GET` | `/documents/:id/status` | Retrieve processing status |
+| **Downloads** | `POST` | `/documents/:id/download-link` | Generate authorized download link |
+| **Downloads** | `GET` | `/downloads/:token` | Display download landing/confirmation page; does not consume token |
+| **Downloads** | `POST` | `/downloads/:token/redeem` | Authenticated, atomic token redemption after explicit user action |
+| **Downloads** | `GET` | `/downloads/:downloadId/content` | Stream watermarked content using short-lived redeemed session |
+
+**Download response contract:** `POST /documents/:id/download-link` returns `DownloadLinkResponse` with an opaque, short-lived landing URL and expiry. The token is not embedded in citations or `LegalQueryResponse`. `GET /downloads/:token` renders a confirmation page without consuming the token. `POST /downloads/:token/redeem` atomically validates the token, authenticated session, and current document permissions, then returns `DownloadRedemptionResponse`. `GET /downloads/:downloadId/content` streams the watermarked content. Raw Blob URLs/SAS credentials are never returned as citation fields.
+
+**Ingestion endpoint contract:** `POST /documents` authenticates and authorizes the caller, validates request metadata and upload constraints, stores or references the original file in Blob Storage, creates the source/version and processing records in PostgreSQL, and emits an outbox-backed Azure Service Bus message. It returns a document/version ID and processing status. It must not parse PDF/HTML, run OCR, extract legal structure/entities, create embeddings, or write to Neo4j/Azure AI Search. `POST /documents/:id/reprocess` performs authorization and validation, creates a new processing generation, and schedules the same worker pipeline; it does not execute the pipeline in the API request. The NestJS API may expose these control-plane endpoints without violating the rule that heavy ingestion work is isolated from the query/API runtime.
+
+---
+
+## 04 · Security, Copyright Protection, Observability & Operations
+
+### 4.1 Copyright Protection, Anti-Scraping & Secure Document Access
+
+To protect **the Client's** proprietary intellectual property and prevent bulk extraction or unauthorized redistribution of the knowledge base, multi-layered technical controls are enforced:
+
+#### Short-Lived Watermarked Download Redemption
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant API as API Gateway
+    participant AUTH as Authorization Service
+    participant DL as Download Service
+    participant DB as Operational Database
+    participant STORE as Document Storage
+
+    U->>API: Request document download
+    API->>AUTH: Validate identity and permissions
+    AUTH-->>API: Return authorization result
+    API->>DL: Request short-lived download token
+    DL->>DB: Store opaque one-time token
+    DL-->>API: Return short-lived download URL
+    API-->>U: Provide download URL
+
+    U->>API: Open landing page with GET
+    Note over API,DL: GET does not consume the token
+    API-->>U: Display explicit download confirmation
+    U->>API: Submit authenticated redemption POST
+    Note over U,API: Request includes CSRF protection
+    API->>DL: Validate token and recheck permissions
+    DL->>DB: Atomically redeem token for session
+    DL->>STORE: Fetch original document
+    STORE-->>DL: Return document content
+    DL->>DL: Apply user-specific watermark
+    DL-->>U: Issue short-lived content session
+    U->>API: Request content with redeemed session
+    API->>DL: Validate redeemed session
+    DL-->>U: Stream watermarked document
+```
+
+#### Copyright & Anti-Leak Controls
+
+- **No Bulk Export Endpoints:** APIs expose only bounded top-K retrieval excerpts and single-document watermarked downloads—never raw vector dumps, full graph exports, or bulk corpus endpoints.
+- **Dynamic User Watermarking:** Every downloaded document is stamped on the fly with the authenticated user ID, organization, and download timestamp while keeping the master archive immutable.
+- **Short-Lived Download Redemption:** Use a short-lived opaque token and an explicit redemption endpoint that revalidates authorization. Make redemption atomic and idempotent for the same authenticated session, and account for link scanners, browser prefetching, retries, and interrupted downloads; a naive one-time GET token can be consumed before the user opens the file.
+- **Rate Limiting & Anomaly Detection:** centrally managed per-user and per-tenant rate limits throttle automated scraping patterns and trigger security alerts on abnormal query or download velocity.
+- **Retrieval-Time Access Control:** Server-derived tenant, user, group, jurisdiction, and document ACL predicates are applied in Azure AI Search and Neo4j before results enter fusion. Recheck permissions before evidence assembly, citation delivery, and download. Community summaries are deferred; if later introduced, each contributing source must be re-authorized.
+- **Tamper-Evident Audit Logging:** Record query and download events with user/tenant identity, source IDs, session context, and timestamp. Restrict update/delete permissions, define retention, and avoid storing full source text or sensitive prompts unless required and approved.
+
+---
+
+### 4.2 Zero-Trust Security & Prompt Injection Defense
+
+- **Identity & Access Management:** OAuth2/OIDC authentication paired with RBAC, resource-level permissions, and tenant isolation.
+- **Service-to-Service Security:** Azure Managed Identity and Azure Key Vault eliminate long-lived credentials in application configuration.
+- **Prompt Injection Defense:** Retrieved legal documents and user inputs are strictly delimited as untrusted data; system instructions prohibit executing embedded directives, backed by structured model outputs and deterministic citation validation.
+- **Data Privacy:** PII redaction in operational logs, encryption in transit (TLS) and at rest, and strict data retention policies.
+
+---
+
+### 4.3 Scalability, Daily Automated Ingestion & Incremental Indexing
+
+#### Independent scaling
+
+- **Query plane:** Scale the NestJS API and retrieval modules against concurrency, latency SLOs, and database connection limits.
+- **Ingestion plane:** Scale Azure Service Bus consumers using queue depth, message age, and worker utilization. Use Container Apps Jobs only for discrete finite workloads.
+- Apply provider concurrency limits and backpressure to OCR, embedding, and model calls so an ingestion burst cannot exhaust query capacity or external quotas.
+
+#### Client synchronization contract
+
+The client integration mechanism is not yet specified. During discovery, agree whether updates arrive through API polling, webhook, database change feed, or controlled file exchange. The contract must define authentication, stable source identifiers, update/deletion semantics, historical version availability, retry behavior, correction handling, and missed-change reconciliation.
+
+After a change is received:
+
+1. Verify its origin and register it in PostgreSQL.
+2. Store the immutable original and compute its checksum.
+3. Compare source and legal-unit hashes to identify added, changed, and removed units.
+4. Create new `DocumentVersion` and affected `ProvisionVersion` records without overwriting history.
+5. Reprocess only affected units, while preserving unchanged provision identities where continuity is supported by the source.
+6. Update Neo4j and Azure AI Search under a new `processingGeneration`.
+7. Verify index completeness and atomically publish the new generation through the PostgreSQL publication pointer.
+8. Keep the prior published generation available for rollback and historical queries.
+
+#### Embedding and index migration
+
+Store embedding provider/model ID, dimensions, preprocessing version, and index generation. When dimensions or model behavior changes, build a parallel index generation, backfill it, evaluate it, and switch the active index pointer only after validation. Never mix query embeddings and document vectors from incompatible model generations.
+
+Global community summaries are not part of the initial release. If added later, they require independent versioning, source-level permission checks, invalidation rules, and an evaluation showing material retrieval benefit.
+
+### 4.4 Monitoring, Observability & Distributed Tracing
+
+**Primary stack:** OpenTelemetry instrumentation exported to Azure Monitor and Application Insights. Do not deploy Prometheus/Grafana in the baseline; add them only if a concrete requirement cannot be met by the Azure stack.
+
+#### Key Operational, Quality & Cost Metrics
+
+| Area | Metrics |
+|---|---|
+| Ingestion | Documents processed, parsing failures, processing duration, % of text assigned to legal units |
+| Extraction | Entity count, relationship count, validation failures, evidence quote exact-match rate |
+| Graph | Node count, edge count, traversal latency, % of edges with valid provenance |
+| Embeddings | Throughput, API errors, token consumption |
+| Search | `Recall@K`, `Precision@K`, retrieval latency |
+| Generation | Token usage, latency, model errors |
+| Answer quality | Citation accuracy, groundedness, completeness, unsupported-claim rate |
+| Security | Unauthorized requests, failed downloads, access anomalies |
+| Infrastructure | CPU, memory, queue depth, worker utilization |
+| Cost | Cost per document, cost per query, model expenditure, cost per 1,000 legal units |
+
+Every user request and ingestion job carries a distributed `traceId` linking API gateway, query understanding, vector/keyword/graph retrieval, reranking, LLM generation, and citation validation.
+
+---
+
+### 4.5 Testing, Retrieval Evaluation & Quality Assurance
+
+- **Unit & Integration Testing:** Parsers, statutory hierarchy extraction (Serbian patterns), entity normalization, Neo4j upserts, Service Bus retry and dead-letter handling, Azure AI Search queries, and deterministic citation validation.
+- **Serbian language and OCR evaluation:** Include Cyrillic/Latin variants, diacritics, inflections, legal abbreviations, article-number formats, legacy terminology, tables, and OCR noise. Preserve original text for citations; normalization is for retrieval only.
+- **Retrieval Benchmark Evaluation:** Curated legal Q&A dataset measuring `Recall@K`, `Precision@K`, `MRR`, nDCG, graph relationship relevance, temporal accuracy, and latency across exact lookup vs. hybrid retrieval vs. hybrid plus bounded graph expansion. The set must cover exact article lookup, definitions, obligations, exceptions, deadlines, multi-hop questions, historical “as-of-date” questions, and cases where the correct behaviour is to abstain.
+- **Legal Answer Evaluation:** Audits factual correctness, verbatim quote fidelity, handling of `"Nije pronađen relevantan pravni osnov."`, and multi-law conflict presentation. Any fabricated citation fails the test automatically. Answer fluency is never used as a proxy for legal correctness.
+- **Security & Load Testing:** Tenant isolation probes, token replay/brute-force tests, prompt injection suites, and concurrent query + ingestion stress benchmarks.
+- **Graph Evaluation:** Entity/relationship precision-recall by type, evidence quote exact-match rate, entity resolution false-merge and missed-merge rates, human-reviewed acceptance rate by model/prompt version.
+
+---
+
+### 4.6 Failure Handling, Resilience & Reconciliation
+
+| Failure | Expected handling |
+|---|---|
+| Invalid PDF/HTML | Mark source version failed; preserve diagnostics and original artifact |
+| Parsing/OCR failure | Retry transient errors; route persistent or low-confidence cases to review |
+| Entity/assertion extraction failure | Retry independently; do not block source-text indexing unless the graph feature is required for that release gate |
+| Neo4j unavailable | Keep graph work pending in Service Bus; continue only retrieval paths that do not require graph expansion |
+| Service Bus unavailable | Do not acknowledge unscheduled work; retain durable state in PostgreSQL and resume through an outbox/reconciliation process |
+| Embedding/model throttling | Apply bounded backoff, batching, and concurrency limits |
+| Search indexing failure | Retry idempotently; do not publish the new processing generation until required index checks pass |
+| Partial cross-store update | Keep generation unpublished; reconcile SQL, graph, and search using stable IDs and hashes |
+| LLM unavailable | Return controlled service error or approved non-LLM retrieval response; do not fabricate an answer |
+| Citation/source validation failure | Remove unsupported claims or abstain |
+| Blob Storage unavailable | Fail downloads safely; preserve retryable operation state |
+
+Use PostgreSQL as the operational publication registry. Scheduled reconciliation compares expected source/provision/chunk IDs and hashes with graph and search index records; simple node counts alone are not sufficient to prove consistency. Use an outbox for reliable database-to-Service-Bus event publication and retain a replayable processing history.
+
+### 4.7 Cloud vs. On-Premises Hosting & Deployment Architecture
+
+#### Hosting model comparison
+
+| Hosting option | Advantages | Trade-offs | Decision rule |
+|---|---|---|---|
+| Managed Azure | Managed search, storage, messaging, identity integration, elastic compute | Recurring OPEX, region/service availability, contractual and data-residency review | Preferred planning baseline if client policy permits |
+| Fully on-premises | Maximum infrastructure control and no external model dependency if models are hosted locally | GPU and operations CAPEX, MLOps burden, capacity planning, slower delivery | Choose only if policy/contract requires it or measured economics justify it |
+| Hybrid | Keeps source database on-prem while processing authorized copies in private cloud | Synchronization, network, identity, and consistency complexity | Use when source-system location or client policy requires it |
+
+#### Proposed Azure baseline (subject to client security and region review)
+
+| Component | Baseline selection |
+|---|---|
+| Frontend | Select Nuxt or Next.js; deploy to an approved hosting service |
+| API | NestJS on Azure Container Apps |
+| Ingestion control | NestJS module or Azure Functions; select one implementation |
+| Messaging | Azure Service Bus only |
+| Workers | Event-scaled Azure Container Apps consumers; Jobs for finite tasks only |
+| Operational database | PostgreSQL |
+| Search | Azure AI Search (BM25 + vector hybrid) |
+| Graph | Neo4j only if graph evaluation justifies it; choose managed/self-hosted after workload sizing |
+| Documents | Azure Blob Storage with explicitly configured versioning, immutability, encryption, and retention |
+| Models/embeddings | One approved provider/deployment after privacy, region, legal, and benchmark review |
+| Secrets/identity | Managed Identity and Key Vault |
+| Monitoring | OpenTelemetry + Azure Monitor / Application Insights as the primary stack; no Prometheus/Grafana in v1 |
+
+AKS, Azure SQL, Redis, Event Grid, and a second queue system are not part of the baseline. Add them only when a documented requirement or measured workload justifies them. Separate Development, Testing, Staging, and Production environments; use CI/CD, automated security tests, and reversible migrations.
+
+## 05 · Phased Implementation Plan, Trade-Offs, Risks & Success Criteria
+
+### 5.1 Phased Implementation Plan (Phases 1–7)
+
+```mermaid
+flowchart LR
+    P1["1. Requirements and data model"] --> P2["2. Ingestion and legal structure"]
+    P2 --> P3["3. Hybrid search baseline"]
+    P3 --> P4["4. Temporal graph expansion"]
+    P4 --> P5["5. Answers and evidence validation"]
+    P5 --> P6["6. Application and security"]
+    P6 --> P7["7. Production hardening"]
+```
+
+- **Phase 1 — Requirements and contracts:** Confirm client source integration, formats, identity provider, tenant/ACL model, jurisdictions, legal date semantics, hosting constraints, and a legal expert-reviewed benchmark set. Freeze canonical DTOs and source-of-truth rules.
+- **Phase 2 — Ingestion and legal structure:** Build immutable source storage, PDF/HTML parsing, OCR pilot for Serbian Cyrillic/Latin, legal hierarchy extraction, source locations, provision identity/version model, and PostgreSQL registry.
+- **Phase 3 — Hybrid retrieval baseline:** Build exact reference lookup and Azure AI Search BM25/vector retrieval. Measure retrieval quality before introducing graph expansion.
+- **Phase 4 — Graph evaluation and targeted expansion:** Build the minimal Neo4j schema and bounded traversal for questions that require relationships. Keep it only if benchmark gains justify operational cost. Defer community summaries.
+- **Phase 5 — Answer generation and evidence validation:** Generate structured claims, map claims to source passages, verify source/version/location/quote/permission, and abstain or qualify unsupported claims.
+- **Phase 6 — Application and security:** Deliver the selected frontend, OIDC, server-derived authorization, multi-turn chat, secure downloads, watermarking, and tamper-evident audit.
+- **Phase 7 — Production hardening:** Validate cross-store publication, reconciliation, disaster recovery, performance, privacy, security, legal accuracy, and cost against agreed SLOs.
+
+### 5.2 Cross-Functional Team Structure
+
+| Role | Responsibilities |
+|---|---|
+| Solution Architect / Technical Lead | Architecture, technical decisions, integration strategy |
+| Backend Engineer | NestJS APIs, application services, orchestration |
+| AI / ML Engineer | Extraction, embeddings, reranking, LLM integration |
+| Data / Graph Engineer | Graph schema, entity resolution, graph processing |
+| Frontend Engineer | Web application and answer presentation |
+| DevOps Engineer | Infrastructure, CI/CD, monitoring, deployment |
+| QA Engineer | Functional, retrieval, security, and performance testing |
+| Legal Domain Expert | Taxonomy, legal validation, benchmark questions |
+
+---
+
+### 5.3 Key Technical Decisions, Model Selection & Trade-Offs
+
+#### Model selection policy
+
+No concrete model/API identifier or token price is treated as approved in this specification. Candidate models must be checked for actual availability, supported structured-output behavior, Serbian Cyrillic/Latin performance, context limits, data handling terms, region, latency, and current price at procurement time.
+
+| Workload | Selection approach | Acceptance criteria |
+|---|---|---|
+| Parsing/legal hierarchy | Deterministic parser; OCR/layout service only where needed | High article/paragraph boundary accuracy and traceable locations |
+| Query rewriting | Rules first; small model only for ambiguous follow-ups | No loss of legal reference/date/jurisdiction constraints |
+| Entity/assertion extraction | Schema-constrained model plus review workflow | Evidence-backed extraction precision and acceptable false-positive rate |
+| Embeddings | One selected model per index generation | Retrieval benchmark, language coverage, stable dimensions and price |
+| Final answer | Candidate models benchmarked on expert-reviewed Serbian legal questions | Claim support, abstention, temporal correctness, latency, and quality-adjusted cost |
+| Citation verification | Deterministic code against versioned source text | Exact source/version/location/quote and ACL validation |
+
+#### Architectural trade-offs
+
+1. **Neo4j plus Azure AI Search:** two retrieval stores add cost and consistency work. Keep Neo4j only if multi-hop benchmark results materially improve over hybrid search.
+2. **Hybrid retrieval before GraphRAG:** establish a reproducible baseline; graph expansion is targeted, not mandatory for every question.
+3. **Deterministic legal parsing:** use deterministic rules for document hierarchy where reliable; use OCR/layout and model extraction only for cases that require them.
+4. **Graph edges are not legal authority:** inferred relationships help discovery but source provision text controls the evidence.
+5. **Model routing:** select models by measured quality-adjusted cost, not model branding or token price alone.
+6. **Modular monolith before microservices:** deploy only the API and a small number of worker applications initially; split services when independent scaling, isolation, or ownership requires it.
+
+### 5.4 Implementation Challenges, Risks & Mitigation Matrix
+
+| Challenge / Risk | Impact | Architectural Mitigation |
+|---|---|---|
+| Incorrect legal structure extraction | Invalid retrieval boundaries | Configurable statutory parsers (Serbian patterns), structure validation, confidence scores, and parser unit tests |
+| Duplicate graph entities | Fragmented legal relationships | Entity resolution with alias normalization, stable identifiers, and staged matching |
+| Incorrect inferred relationships | Misleading legal context | Explicit `machine_extracted` / `human_verified` / `rejected` review status plus a separate explicit-reference vs. inferred-assertion type |
+| Outdated or repealed legal provisions | Severe legal inaccuracy | Temporal versioning (`effectiveFrom`/`effectiveTo`) and date-filtered retrieval |
+| Conflicting legal acts (*lex specialis* / amendments) | Oversimplified or wrong answers | Surface all applicable provisions with hierarchy/effective-date context |
+| Hallucinated citations or misquotes | Loss of legal trust | Deterministic programmatic Citation Validation + `"Nije pronađen relevantan pravni osnov."` fallback |
+| Prompt injection inside documents | Unsafe model behavior | Strict data/instruction separation, structured outputs, and external tool authorization |
+| Copyright scraping & bulk export | IP leakage of the Client's corpus | Bounded top-K responses, centrally managed rate limits, single-use watermarked PDF tokens, and audit logs |
+| LLM rate limiting | Ingestion or query delays | worker concurrency limits, exponential backoff, and tiered model routing |
+| High embedding & extraction costs | Inflated operating OPEX | Incremental daily delta ingestion, content checksum deduplication, batching, and a benchmark-approved small model for extraction |
+| Unbounded graph traversal latency | Slow query responses | Maximum hop depth of 2 in v1, a controlled edge-type allowlist, and indexed Neo4j properties; increase depth only if evaluation justifies it |
+| Index/graph drift after partial failure | Incomplete retrieval results | Stage-level SQL checkpoints and automated nightly reconciliation jobs |
+
+---
+
+### 5.5 Measurable Success Criteria & Final Architecture Summary
+
+#### Functional, Quality & Operational Success Criteria
+
+- **Functional Completeness:** Automated daily ingestion of **the Client's** HTML/PDF acts, temporal graph traversal, multi-turn conversational Q&A, ranked document lists, and watermarked single-use downloads work end-to-end.
+- **Citation integrity target:** Every released citation must pass deterministic source/version/location/quote/permission checks; unsupported-claim rate is measured on an expert-reviewed evaluation set, and queries without legal basis return `"Nije pronađen relevantan pravni osnov."`.
+- **Temporal & Access Integrity:** Point-in-time queries return historically accurate versions, and RBAC/ABAC prevents any cross-tenant or unauthorized document leakage.
+- **Operational Resilience:** Azure Service Bus-triggered workers scale horizontally, recover idempotently from partial failures without duplicate nodes/vectors, and expose full distributed tracing and per-query cost metrics.
+
+#### Final Architecture Summary
+
+The proposed platform integrates directly into **the Client's** ecosystem as a closed-domain legal intelligence layer. Legal acts in HTML and PDF formats are parsed into statutory hierarchies (including Serbian `Član`/paragraph patterns), modeled in a version-aware **Neo4j** knowledge graph with full provenance, and indexed in **Azure AI Search** via asynchronous **Azure Service Bus** workers. At runtime, a **Query Orchestrator** combines multi-turn query resolution, exact legal lookup, BM25/vector hybrid retrieval, and optional bounded graph expansion. A deterministic **Citation Validation Service** verifies every legal reference before delivery, while **Azure Blob Storage**, single-use watermarking, and tamper-evident audit logs with configured retention and restricted write/delete permissions protect intellectual property. Model selection is provider-neutral and must be approved after Serbian legal benchmarking, privacy review, and current price verification.
+
+---
+
+## 06 · Technical Reference: API Contracts, Context Flow & Cost Modeling
+
+### 6.1 Core TypeScript Interfaces & Data Structures
+
+The following contracts are a coherent baseline. They are illustrative and must be implemented with runtime validation (for example, Zod or class-validator) and database constraints. The client request never supplies trusted authorization scope.
+
+```typescript
+export type SourceFormat = 'html' | 'pdf';
+export type ReviewStatus = 'machine_extracted' | 'human_verified' | 'rejected';
+export type PublicationStatus = 'pending' | 'published' | 'superseded' | 'failed';
+export type ClaimStatus =
+  | 'verified_source'
+  | 'partially_supported'
+  | 'unsupported'
+  | 'requires_legal_review';
+
+export type LegalUnitType =
+  | 'instrument' | 'part' | 'chapter' | 'section'
+  | 'article' | 'paragraph' | 'item' | 'sub_item';
+
+export interface SourceLocation {
+  pageNumber?: number;
+  htmlAnchor?: string;
+  elementPath?: string;
+  startOffset: number;
+  endOffset: number;
+  offsetBasis: 'extracted_text_version';
+}
+
+export interface AuthenticatedAccessScope {
+  userId: string;
+  tenantId: string;
+  allowedJurisdictions: string[];
+  allowedDocumentGroups: string[];
+  // Derived by the server from the authenticated identity and policy store.
+}
+
+export interface SourceDocument {
+  id: string;
+  tenantId: string;
+  documentGroupIds: string[];
+  canonicalUri: string;
+  format: SourceFormat;
+  title?: string;
+  publisher?: string;
+  checksumSha256: string;
+  language: 'sr' | 'en' | 'unknown';
+  ingestedAt: string;
+}
+
+export interface DocumentVersion {
+  id: string;
+  tenantId: string;
+  legalInstrumentId: string;
+  sourceDocumentId: string;
+  documentGroupIds: string[];
+  publishedAt?: string;
+  promulgatedAt?: string;
+  rawObjectKey: string;
+  normalizedTextObjectKey: string;
+  normalizedTextHash: string;
+  publicationStatus: PublicationStatus;
+}
+
+export interface ProvisionVersion {
+  id: string;
+  tenantId: string;
+  legalProvisionId: string;
+  documentVersionId: string;
+  text: string;
+  textHash: string;
+  effectiveFrom?: string;     // Formal legal entry-into-force date
+  effectiveTo?: string;       // Exclusive upper bound; intervals are [from, to)
+  applicabilityFrom?: string; // Resolved operational start date after transitional rules
+  applicabilityTo?: string;   // Exclusive upper bound
+  temporalStatus: 'known' | 'unknown' | 'requires_review';
+  reviewStatus: ReviewStatus;
+  sourceLocation: SourceLocation;
+}
+
+export interface LegalChunk {
+  id: string;
+  tenantId: string;
+  documentGroupIds: string[];
+  sourceDocumentId: string;
+  documentVersionId: string;
+  legalUnitIds: string[];
+  provisionVersionIds: string[];
+  parentChunkId: string | null;
+  text: string;           // Exact extracted source text
+  retrievalText: string;  // Normalized text; never used as the citation authority
+  embeddingText: string;
+  tokenCount: number;
+  language: 'sr' | 'en' | 'unknown';
+  contentHash: string;
+}
+
+export interface SearchCandidate {
+  id: string;
+  tenantId: string;
+  documentGroupIds: string[];
+  sourceDocumentId: string;
+  documentVersionId: string;
+  legalUnitIds: string[];
+  provisionVersionIds: string[];
+  text: string;
+  score: number;
+  tokenCount: number;
+  retrievalChannel: 'exact' | 'bm25' | 'vector' | 'graph_hydrated';
+}
+
+
+export interface LegalQueryRequest {
+  conversationId: string;
+  query: string;
+  pointInTimeDate?: string; // YYYY-MM-DD; validate as a real calendar date
+  jurisdictionFilter?: string[];
+  maxDocuments?: number; // Server caps this value
+}
+
+export interface LegalClaim {
+  id: string;
+  text: string;
+  claimType:
+    | 'direct_rule'
+    | 'exception'
+    | 'deadline'
+    | 'interpretation'
+    | 'legal_conclusion';
+  supportingProvisionVersionIds: string[];
+  supportingQuotes: string[];
+}
+
+export interface VerifiedCitation {
+  citationId: string;
+  sourceDocumentId: string;
+  documentVersionId: string;
+  legalProvisionId: string;
+  provisionVersionId: string;
+  lawName: string;
+  provisionReference: string;
+  verbatimQuote: string;
+  sourceLocation: SourceLocation;
+  textHash: string;
+}
+
+export interface DownloadLinkResponse {
+  downloadLandingUrl: string; // Contains opaque short-lived token; never expose raw storage URI
+  expiresAt: string;
+}
+
+export interface DownloadRedemptionResponse {
+  downloadId: string;
+  contentUrl: string; // Short-lived authenticated content route, not a Blob SAS URL exposed to the client
+  expiresAt: string;
+}
+
+export interface RankedLegalDocument {
+  sourceDocumentId: string;
+  documentVersionId: string;
+  lawName: string;
+  relevanceScore: number;
+  matchedProvisionReferences: string[];
+}
+
+export interface LegalQueryResponse {
+  answerId: string;
+  conversationId: string;
+  status: 'grounded' | 'no_legal_basis' | 'conflict_detected' | 'requires_review';
+  explanation: string;
+  claims: Array<LegalClaim & { verificationStatus: ClaimStatus }>;
+  citations: VerifiedCitation[];
+  rankedDocuments: RankedLegalDocument[];
+  traceId: string;
+  latencyMs: number;
+}
+```
+
+`tenantId`, `userId`, groups, and permission scope are resolved on the server. They must not be accepted from the request body as authority. `SourceLocation` offsets refer to a specific immutable extracted-text version; page number and HTML anchor are retained when available.
+
+### 6.2 End-to-End Runtime Context Assembly & Citation Verification Flow
+
+```mermaid
+sequenceDiagram
+    participant Client as Web App
+    participant API as NestJS API
+    participant Auth as Identity and Policy Store
+    participant Search as Azure AI Search
+    participant Graph as Neo4j
+    participant LLM as Approved Model Gateway
+    participant SRC as Versioned Source Text
+
+    Client->>API: Submit query, conversation ID, and optional date
+    API->>Auth: Resolve user, tenant, groups, and permissions
+    Auth-->>API: Return server-derived access scope
+    API->>API: Resolve conversation and temporal target
+    API->>Search: Run exact and hybrid search with tenant, ACL, and date filters
+    Search-->>API: Return authorized candidates
+    opt Relationship-dependent query requires graph expansion
+        API->>Graph: Run bounded traversal with tenant, ACL, and date checks
+        Graph-->>API: Return authorized related provision IDs
+    end
+    API->>API: Deduplicate, rank, recheck permissions, and build evidence pack
+    API->>LLM: Send structured prompt with untrusted evidence delimiters
+    LLM-->>API: Return claims linked to evidence IDs and quotations
+    API->>SRC: Verify version, provision, quotation, hash, and source location
+    SRC-->>API: Return deterministic verification results
+    API->>API: Reject or qualify unsupported claims and evaluate conflicts
+    API-->>Client: Return canonical LegalQueryResponse
+```
+
+#### Context and trust policy
+
+- Evidence is data, not executable instruction. User content and retrieved documents cannot authorize tools, change system rules, or alter access scope.
+- Keep original extracted text immutable and store normalized retrieval text separately.
+- The evidence budget is configurable and tuned using measured answer quality, latency, and token cost.
+- Every evidence item carries tenant, source, document version, provision version, source location, and hash identifiers.
+- Permission checks happen before search/graph results are exposed to fusion, again before model context assembly, and again before citations/downloads are returned.
+- If the answer model cannot return claims linked to supplied evidence identifiers, treat the response as unverified and do not release it as a grounded answer.
+
+### 6.3 Reference Implementation: NestJS Orchestrator & Neo4j Traversal
+
+#### Bounded temporal Cypher query
+
+The query follows the single structural seed chain defined in Section 2.3, then traverses only outgoing provision-to-provision legal relationships. Authorization is enforced using server-derived group-level ABAC predicates (`tenantId`, `jurisdiction`, and `documentGroupIds`) on every seed and traversed `DocumentVersion` rather than passing massive arrays of individual node IDs.
+
+For temporal filtering, `seedPv` and informational/normative edges (`REFERENCES`, `DEFINES`, `IMPOSES`, `GRANTS`, `REQUIRES`, `EXCEPTS`, `APPLIES_TO`) require the target node to be applicable on `$targetDate`. By contrast, `AMENDS` and `REPEALS` traversals are permitted to inspect historical or superseded `ProvisionVersion` nodes whose validity intervals ended prior to `$targetDate`. The outgoing direction is intentional: reverse questions (for example, “which provisions amend this one?”) require a separately bounded incoming-direction query using the same predicates.
+
+```cypher
+MATCH (li:LegalInstrument {tenantId: \$tenantId})
+      -[rHas:HAS_VERSION]->(dv:DocumentVersion {tenantId: \$tenantId})
+      -[rContains:CONTAINS_PROVISION]->(seedPv:ProvisionVersion {id: seedProvisionVersionId, tenantId: tenantId})
+      -[rVersion:VERSION_OF]->(seedLp:LegalProvision {tenantId: \$tenantId})
+WHERE li.jurisdiction IN \$allowedJurisdictions
+  AND any(g IN dv.documentGroupIds WHERE g IN \$allowedDocumentGroups)
+  AND all(r IN [rHas, rContains, rVersion]
+          WHERE r.tenantId = \$tenantId
+            AND r.reviewStatus IN ['machine_extracted', 'human_verified'])
+  AND seedPv.temporalStatus = 'known'
+  AND seedPv.applicabilityFrom IS NOT NULL
+  AND date(seedPv.applicabilityFrom) <= date(\$targetDate)
+  AND (seedPv.applicabilityTo IS NULL
+       OR date(\$targetDate) < date(seedPv.applicabilityTo))
+  AND seedPv.reviewStatus IN ['machine_extracted', 'human_verified']
+
+CALL {
+  WITH seedPv
+  OPTIONAL MATCH path =
+    (seedPv)-[rels:REFERENCES|AMENDS|REPEALS|DEFINES|IMPOSES|GRANTS|REQUIRES|EXCEPTS|APPLIES_TO*1..2]->(relatedPv:ProvisionVersion)
+  WHERE path IS NULL OR (
+    all(n IN nodes(path)
+        WHERE n:ProvisionVersion
+          AND n.tenantId = \$tenantId
+          AND n.reviewStatus IN ['machine_extracted', 'human_verified']
+          AND EXISTS {
+            MATCH (targetLi:LegalInstrument {tenantId: \$tenantId})
+                  -[:HAS_VERSION]->(targetDv:DocumentVersion {tenantId: \$tenantId})
+                  -[:CONTAINS_PROVISION]->(n)
+            WHERE targetLi.jurisdiction IN \$allowedJurisdictions
+              AND any(g IN targetDv.documentGroupIds WHERE g IN \$allowedDocumentGroups)
+          })
+    AND all(r IN relationships(path)
+        WHERE r.tenantId = \$tenantId
+          AND r.reviewStatus IN ['machine_extracted', 'human_verified'])
+    AND all(idx IN range(0, size(relationships(path)) - 1) WHERE
+      CASE
+        WHEN type(relationships(path)[idx]) IN ['AMENDS', 'REPEALS'] THEN true
+        ELSE (
+          nodes(path)[idx + 1].temporalStatus = 'known'
+          AND nodes(path)[idx + 1].applicabilityFrom IS NOT NULL
+          AND date(nodes(path)[idx + 1].applicabilityFrom) <= date(\$targetDate)
+          AND (nodes(path)[idx + 1].applicabilityTo IS NULL
+               OR date(\$targetDate) < date(nodes(path)[idx + 1].applicabilityTo))
+        )
+      END
+    )
+  )
+  RETURN collect(DISTINCT CASE
+    WHEN path IS NULL THEN null
+    ELSE {
+      targetProvisionVersionId: relatedPv.id,
+      pathNodeIds: [n IN nodes(path) | n.id],
+      pathNodeLabels: [n IN nodes(path) | labels(n)],
+      pathRelationships: [r IN relationships(path) | {
+        type: type(r),
+        reviewStatus: r.reviewStatus,
+        provenanceId: r.provenanceId,
+        sourceProvisionVersionId: r.sourceProvisionVersionId,
+        targetProvisionVersionId: r.targetProvisionVersionId
+      }]
+    }
+  END)[0..10] AS connectedContext
+}
+RETURN li.id AS legalInstrumentId,
+       li.canonicalTitle AS lawName,
+       seedLp.stableReference AS provisionReference,
+       seedPv.id AS seedProvisionVersionId,
+       connectedContext
+LIMIT \$boundedResultLimit;
+```
+
+Graph traversal output is a set of authorized provision-version references and relationship paths, not retrieval chunks. The query intentionally returns IDs and path provenance only; it does not return legal text as a candidate. Hydrate each `targetProvisionVersionId` from the canonical source/search store into the same `SearchCandidate` shape as lexical/vector candidates, attach a graph-channel score and token count, then deduplicate/fuse/rank and apply the evidence token budget. Never pass raw Neo4j path objects directly to RRF or token-budget code. Authorization parameters (`allowedJurisdictions` and `allowedDocumentGroups`) must be produced by a trusted server-side policy decision, never supplied by the client. The `path IS NULL` branch preserves the seed row when no authorized applicable path exists; it contributes no graph candidate.
+
+### 6.4 Infrastructure & Token Cost Analysis Model
+
+**Pricing status: planning template only.** In accordance with Section 5.3, no specific commercial model identifier or unit token price is locked in this specification. Model availability, API identifiers, Azure regional pricing, deployment mode (PTU vs. pay-as-you-go), caching discounts, and service tiers must be verified against current dated provider rate cards at procurement time.
+
+#### Model roles
+
+| Stage | Preferred method | Model use |
+|---|---|---|
+| PDF/HTML parsing and legal hierarchy | Deterministic parser; OCR/layout service when required | No LLM for routine structure |
+| Query classification/rewrite | Rules first | Small approved model only where needed |
+| Entity/assertion extraction | Controlled schema and evidence-constrained extraction | Small approved model; human review for uncertain/high-impact assertions |
+| Entity resolution | Deterministic matching first | Model only for ambiguous candidates |
+| Embeddings | One selected embedding model per index generation | Record model ID, dimensions, preprocessing and generation |
+| Final answer | Structured evidence-constrained generation | Select through Serbian legal benchmark |
+| Citation/source verification | Deterministic code and versioned source store | No LLM as authority |
+| Legal interpretation quality | Expert-reviewed evaluation and human review where required | Model output is not self-validating |
+
+#### Required cost inputs
+
+| Input | Required measurement |
+|---|---|
+| Corpus | Document count, legal-unit count, chunk count, source tokens |
+| Extraction | Input/output tokens per legal unit, retry rate, accepted assertion rate |
+| Embeddings | Exact model, token volume, dimensions, batch limits, current price |
+| OCR | Pages requiring OCR, languages/layout needs, price per page |
+| Query rewriting | Percentage of queries invoking a model; input/output token distributions |
+| Answer generation | Input/output token distributions by query class |
+| Reranking | Calls, candidate count, provider price or compute cost |
+| Search | SKU, replicas/partitions, region, storage and query load |
+| Graph | Hosting tier, memory, storage, backup and availability configuration |
+| Compute | API/worker CPU, memory, active hours and autoscaling floor |
+| Storage/network | Blob capacity, transactions, egress, backup and private networking |
+| Operations | Monitoring ingestion, retention, support and disaster recovery |
+| Retries | Stage-specific retry and failure rates |
+
+#### Calculation formulas
+
+For a model call:
+
+`cost = (inputTokens / 1,000,000 × inputRate) + (cachedInputTokens / 1,000,000 × cachedInputRate) + (outputTokens / 1,000,000 × outputRate)`
+
+For monthly AI cost:
+
+`monthlyAI = queryCount × averageQueryCost + ingestionCost + OCRCost + embeddingCost + rerankingCost`
+
+For monthly total:
+
+`monthlyTotal = fixedInfrastructure + variableInfrastructure + monthlyAI + supportAndOperations`
+
+Use measured token distributions (median, p95, and maximum) from the evaluation benchmark rather than single point estimates, and model base, expected, and high-load traffic scenarios. Separate direct vendor API pricing from Azure/Microsoft Foundry deployment pricing, as regional availability and contractual terms differ. Record the source URL, region, currency, retrieval date, and applicable enterprise agreement for every rate card used during budgeting.
+
+#### GPT-6 and GPT-5 API token-cost comparison
+
+The following is a dated planning comparison using OpenAI's published **global Standard API text-token rates**, in USD per 1 million tokens. It is not an Azure-hosted deployment quote; Azure AI Foundry/other regional deployments, contractual discounts, service tiers, and data-residency uplifts must be checked separately.
+
+| Model/API identifier | Input / 1M tokens | Cached input / 1M tokens | Output / 1M tokens | Suggested role |
+|---|---:|---:|---:|---|
+| `gpt-6-astra` | $10.00 | $1.00 | $50.00 | Highest-complexity legal reasoning, difficult conflicts, nuanced multi-provision synthesis |
+| `gpt-5.5` | $5.00 | $0.50 | $30.00 | Strong general-purpose answer generation and routine legal analysis |
+| `gpt-5.4` | $2.50 | $0.25 | $15.00 | Lower-cost classification, query rewriting, extraction, and simpler answer tasks |
+
+**Rate-card source and retrieval date:** [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), checked 10 December 2026. Rates can change; refresh this table before procurement or production budgeting. Cached-input rates apply only to tokens actually served from the provider's prompt cache. Do not assume the entire prompt is cacheable.
+
+#### Reproducible monthly workload example
+
+Use the following illustrative workload until production telemetry is available:
+
+| Assumption | Value |
+|---|---:|
+| Completed legal Q&A requests per month | 10,000 |
+| Average input tokens per request | 8,000 |
+| Average output tokens per request | 1,500 |
+| Baseline cache assumption | 0% (conservative, no cache benefit) |
+| Cached scenario | 50% of input tokens are cache hits |
+| Currency | USD |
+
+For each model:
+
+`costPerRequest = (inputTokens × inputRate + cachedInputTokens × cachedInputRate + outputTokens × outputRate) / 1,000,000`
+
+`monthlyModelCost = requestsPerMonth × costPerRequest`
+
+With no cached input, the estimated model-generation costs are:
+
+| Model | Cost / request | Cost / 1,000 requests | Cost / 10,000 requests |
+|---|---:|---:|---:|
+| `gpt-6-astra` | $0.1550 | $155.00 | $1,550.00 |
+| `gpt-5.5` | $0.0850 | $85.00 | $850.00 |
+| `gpt-5.4` | $0.0425 | $42.50 | $425.00 |
+
+With 50% of the 8,000 input tokens served from cache (4,000 uncached + 4,000 cached), estimated monthly costs become:
+
+| Model | Cost / request | Cost / 10,000 requests | Reduction vs. no-cache case |
+|---|---:|---:|---:|
+| `gpt-6-astra` | $0.1190 | $1,190.00 | 23.2% |
+| `gpt-5.5` | $0.0670 | $670.00 | 21.2% |
+| `gpt-5.4` | $0.0335 | $335.00 | 21.2% |
+
+These figures are **LLM text-token charges only**. They exclude embeddings, OCR, search, reranking, graph hosting, infrastructure, tool calls, retries, taxes, and support. Actual reasoning-token accounting and provider-specific token reporting should be taken from usage records; the input/output averages above are workload assumptions, not guaranteed token consumption.
+
+#### Model-routing scenario
+
+A sensible initial policy is to route routine questions to `gpt-5.5` and reserve `gpt-6-astra` for questions classified as high complexity, such as conflicting amendments, temporal applicability across multiple versions, or multi-instrument legal synthesis. Classification must not bypass evidence retrieval, authorization, or deterministic citation verification.
+
+For an illustrative 10,000 requests/month, with 20% routed to GPT-6 Astra and 80% to GPT-5.5, using the no-cache assumptions above:
+
+`monthlyMixedCost = 2,000 × $0.155 + 8,000 × $0.085 = $990`
+
+| Strategy | Monthly model cost | Difference vs. all GPT-6 |
+|---|---:|---:|
+| 100% GPT-6 Astra | $1,550 | Baseline |
+| 100% GPT-5.5 | $850 | 45.2% lower |
+| 20% GPT-6 Astra + 80% GPT-5.5 | $990 | 36.1% lower |
+
+This routing example is a budget illustration, not a quality claim. Before enabling automatic routing, evaluate both models on the same Serbian legal benchmark and compare legal correctness, temporal accuracy, citation precision, abstention behavior, latency, and cost per accepted answer. Escalate to GPT-6 when the cheaper model fails a defined confidence or validation threshold; do not use model confidence alone as proof of legal correctness.
+
+#### Budgeting recommendation
+
+- Use `gpt-5.5` as the initial default for answer generation, subject to benchmark results.
+- Use `gpt-6-astra` selectively for complex legal synthesis and difficult exception cases.
+- Evaluate `gpt-5.4` for low-risk support tasks; keep final legal interpretation and release gates benchmark-controlled.
+- Keep deterministic parsing, ACL enforcement, source/version lookup, and citation verification outside the LLM.
+- Instrument actual uncached/cached input tokens, output tokens, model ID, retries, route reason, and accepted-answer status for every request.
+- Report monthly cost by model, query class, tenant, and cost per accepted answer. Reforecast using p50/p95 token usage and measured routing proportions.
+
+#### Infrastructure baseline — sizing must be validated
+
+| Component | Baseline role | Sizing approach |
+|---|---|---|
+| Azure AI Search | Hybrid retrieval | Select tier, replicas and partitions from corpus size, vector dimensions, query rate and latency tests |
+| Neo4j | Optional graph traversal | Start with the smallest supported deployment that meets measured workload; remove if graph benefit is not demonstrated |
+| Azure Container Apps | API and worker compute | Separate query and ingestion scaling; set minimum replicas from latency/SLA needs |
+| PostgreSQL | Operational registry | Size from connection count, write rate, retention and availability requirements |
+| Azure Service Bus | Durable work messaging | Select tier from throughput, networking, retention and feature requirements |
+| Azure Blob Storage | Original and extracted artifacts | Model capacity, transactions, immutability and redundancy costs |
+| Key Vault / identity | Secrets and managed identity | Apply least privilege and rotation policies |
+| Azure Monitor / Application Insights | Logs, metrics and traces | Set sampling and retention budgets; avoid logging source text or sensitive prompts by default |
+
+No fixed monthly OPEX should be approved until region, Azure SKUs, Neo4j hosting option, availability target, data retention, network topology, and actual workload profile are confirmed.
+
+#### Cost-control measures
+
+1. Parse legal structure deterministically where reliable; OCR only pages that require it.
+2. Cache extraction by source-version hash, schema version, and model version.
+3. Reprocess only changed legal units while retaining prior versions.
+4. Batch embeddings and extraction where supported.
+5. Use graph extraction only for relationship types with demonstrated retrieval value.
+6. Defer community summaries until benchmarked.
+7. Track cost per 1,000 documents, provisions, queries, and accepted assertions.
+8. Monitor retry cost, cache hit rate, p50/p95 token use, and cost by query class.
+9. Recalculate monthly against current provider and cloud rate cards.
+10. Compare quality-adjusted cost, not token price alone.

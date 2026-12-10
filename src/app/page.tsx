@@ -13,13 +13,18 @@ import { ProjectCard } from "@/components/project-card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { getBlogPosts } from "@/data/blog";
+import { getCaseStudies } from "@/data/case-studies";
 import { DATA, formatResumeDate, SKILL_LABELS } from "@/data/resume";
 import { formatDate } from "@/lib/utils";
 import Link from "next/link";
 import Script from "next/script";
 
 export default async function Page() {
-  const posts = (await getBlogPosts()).sort((a, b) =>
+  const [posts, caseStudies] = await Promise.all([
+    getBlogPosts(),
+    getCaseStudies(),
+  ]);
+  posts.sort((a, b) =>
     new Date(a.metadata.publishedAt) > new Date(b.metadata.publishedAt) ? -1 : 1
   );
 
@@ -33,15 +38,7 @@ export default async function Page() {
         className="mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6 sm:pb-24 sm:pt-16 lg:px-8"
       >
         <div className="flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-2.5 rounded-full border border-border bg-card px-3.5 py-1.5">
-            <span className="size-2 rounded-full bg-accent" aria-hidden="true" />
-            <span className="caption-3 text-foreground">MTS @ Perplexity</span>
-            <span className="font-mono caption-4 text-muted-foreground">
-              00 / OVERVIEW
-            </span>
-          </div>
-
-          <h1 className="heading-1 mt-6 max-w-[680px] bg-gradient-to-r from-neutral-950 to-neutral-600 bg-clip-text text-transparent dark:from-white dark:to-neutral-400">
+          <h1 className="heading-1 mt-1 max-w-[680px] bg-gradient-to-r from-neutral-950 to-neutral-600 bg-clip-text text-transparent dark:from-white dark:to-neutral-400">
             Marko Bogdanovski
             <br />
             Architecting AI &amp; Distributed Systems
@@ -112,7 +109,7 @@ export default async function Page() {
                 href={`#role-${companySlug(entry.company)}`}
                 className="flex flex-col items-center justify-center rounded-lg px-3 py-3 text-center transition-colors duration-300 ease-monograph hover:bg-secondary active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="title-4 text-foreground">{entry.company}</span>
+                <span className="title-4 font-bold text-foreground">{entry.company}</span>
                 <span className="caption-5 text-muted-foreground truncate max-w-full">
                   {entry.role}
                 </span>
@@ -151,7 +148,7 @@ export default async function Page() {
               </Link>
             </div>
           </div>
-          <CaseStudiesBand />
+          <CaseStudiesBand caseStudies={caseStudies} />
         </SectionReveal>
       </section>
 

@@ -15,7 +15,7 @@ export default async function BlogPage() {
   );
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16 lg:px-8">
+    <main className="mx-auto max-w-6xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16 lg:px-8">
       <SectionReveal>
         <div className="mb-10 space-y-4">
           <Link

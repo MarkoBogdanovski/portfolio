@@ -1,0 +1,329 @@
+---
+number: "01"
+aliases:
+  - "chatbot"
+projectName: "Virtuelni Asistent"
+projectType: "AI SaaS platform"
+focus: "Knowledge discovery, customer self service, and organization specific chat"
+title: "Turning company knowledge into an AI assistant"
+titleLine1: "Turning company knowledge"
+titleLine2: "into an AI assistant"
+summary: "Virtuelni Asistent is a platform that helps organizations make their website and documentation useful through conversation. Instead of sending visitors searching through pages or leaving teams to answer the same questions repeatedly, organizations can create an AI assistant grounded in their own content and embed it on their website."
+tagline: "Treating AI output as content, not authority, while connecting customer questions directly to organization knowledge."
+liveUrl: "https://asistent.site/"
+publishedAt: "2026-03-01"
+metadataSpecs:
+  - label: "Project type"
+    value: "AI SaaS platform"
+  - label: "Focus"
+    value: "Knowledge discovery & customer self service"
+  - label: "Architecture"
+    value: "NestJS gateway, Python MCP servers, AWS Bedrock & Lambda"
+  - label: "Security model"
+    value: "Auth0 validation, tenant scoping, shared secret webhooks"
+stack:
+  - "NestJS"
+  - "Python MCP"
+  - "LangChain"
+  - "AWS Bedrock"
+  - "AWS Lambda"
+  - "AWS SQS"
+  - "Redis"
+  - "PostgreSQL"
+  - "Auth0"
+  - "RBAC"
+  - "Embeddable JS widget"
+trustBoundarySummary: "The key architectural decision was to treat AI output as content, not authority. The assistant helps users find information, while authentication, tenant resolution, and permission checks belong to the backend rather than the model, prompt, or client."
+experienceSteps:
+  - step: "01"
+    title: "Add knowledge"
+    detail: "An organization connects a website or uploads documents as structured knowledge sources."
+    actor: "Admin dashboard"
+  - step: "02"
+    title: "Prepare content"
+    detail: "The platform processes and indexes the material so relevant passages can be searched accurately."
+    actor: "Ingestion pipeline"
+  - step: "03"
+    title: "Configure the assistant"
+    detail: "The organization customizes the embeddable widget appearance and defines suggested starter questions."
+    actor: "Widget configuration"
+  - step: "04"
+    title: "Answer questions"
+    detail: "A visitor asks a question in natural language directly on the organization's website or web app."
+    actor: "Embeddable widget"
+  - step: "05"
+    title: "Find relevant context"
+    detail: "The system searches the organization's scoped knowledge base and shapes a response grounded in those results."
+    actor: "Scoped retrieval"
+boundaryLayers:
+  - layer: "Browser & Embeddable Widget"
+    role: "Untrusted presentation surface"
+    controls:
+      - "Sends visitor prompts or authenticated user tokens"
+      - "Never trusted for tenant IDs or role assertions"
+      - "Renders suggested questions and branded widget UI"
+  - layer: "NestJS API Gateway"
+    role: "Central security & tenant boundary"
+    controls:
+      - "Validates Auth0 tokens on protected routes"
+      - "Resolves tenant context from server side identity"
+      - "Enforces role based access control policies"
+  - layer: "Chat & Ingestion Services"
+    role: "Scoped execution & retrieval"
+    controls:
+      - "Queries only the resolved organization's content"
+      - "Verifies internal webhooks with a shared secret"
+      - "Separates content processing from chat workloads"
+---
+
+## Table of Contents
+
+- [01 · Problem Context & Product Scope](#01--problem-context--product-scope)
+- [02 · System Topology & Service Boundaries](#02--system-topology--service-boundaries)
+- [03 · Trust Boundary & Multi-Tenant Security](#03--trust-boundary--multi-tenant-security)
+- [04 · Ingestion, Retrieval & Caching Pipeline](#04--ingestion-retrieval--caching-pipeline)
+- [05 · Product Experience & Embeddable Widget](#05--product-experience--embeddable-widget)
+- [06 · Outcomes & Architectural Reflections](#06--outcomes--architectural-reflections)
+
+---
+
+## 01 · Problem Context & Product Scope
+
+### 1.1 Fragmented Knowledge & Support Overhead
+
+Useful organizational information is rarely stored in one place. It is spread across marketing websites, help documentation, PDF guides, and internal operational resources. Visitors struggle to locate the exact answer they need across nested menus, while support and customer success teams spend recurring hours answering the same foundational questions.
+
+Even when an organization already has accurate documentation published, the discovery path fails at the moment of intent: users leave pages early or open support tickets because keyword search and static navigation do not map cleanly to natural-language questions.
+
+### 1.2 Why Generic Chatbots Fall Short
+
+Dropping an ungrounded LLM widget onto a website introduces a second set of problems. Without reliable access to an organization's own knowledge base, responses drift into generic advice or unsupported claims. Conversely, building a custom retrieval pipeline from scratch requires managing crawlers, document parsers, embeddings, caching, widget UI, and multi-tenant access controls.
+
+The engineering challenge was to make that entire lifecycle practical: allow organizations to transform existing web pages and documents into a customizable, grounded assistant without giving up control over their content, branding, or security boundaries.
+
+### 1.3 What the Platform Solves
+
+Virtuelni Asistent unifies knowledge preparation, widget customization, and customer-facing conversation inside a single multi-tenant SaaS platform.
+
+<CardGrid columns={3}>
+  <DetailCard index="01" title="Makes existing knowledge easier to find">
+    Instead of requiring visitors to navigate a large website or documentation set, the assistant offers a conversational way to discover relevant information.
+  </DetailCard>
+  <DetailCard index="02" title="Helps reduce repetitive support work">
+    By giving customers a self-service path to common answers, the platform helps support teams spend less time repeating basic information and more time on complex requests.
+  </DetailCard>
+  <DetailCard index="03" title="Keeps responses tied to organizational content">
+    The assistant uses ingested website and document content to retrieve context before generating answers, anchoring responses in company material.
+  </DetailCard>
+  <DetailCard index="04" title="Gives organizations control over the experience">
+    Teams manage sites and documents, configure the widget's appearance, and guide visitors with suggested starter questions aligned with their brand.
+  </DetailCard>
+  <DetailCard index="05" title="Supports multiple organizations and roles">
+    Organization-aware data isolation and role-based access controls allow teams to manage their own content and settings inside a multi-tenant product.
+  </DetailCard>
+</CardGrid>
+
+---
+
+## 02 · System Topology & Service Boundaries
+
+### 2.1 Service-Oriented Architecture Overview
+
+Rather than coupling web administration, asynchronous document ingestion, and real-time conversation into one monolith, Virtuelni Asistent separates responsibilities across distinct runtime services. Orchestration, authentication, and persistence live in **NestJS** and **PostgreSQL**, while agentic workflows and tool execution run in **Python-based MCP servers** and **LangChain**, supported by **AWS Bedrock**, **AWS Lambda**, **AWS SQS**, and **Redis**.
+
+```mermaid
+flowchart LR
+    Visitor["Website Visitor / Admin"] --> Widget["Embeddable JS Widget & Web App"]
+    Widget -->|"HTTPS / Auth0 JWT"| Gateway["NestJS API Gateway"]
+    Gateway -->|"Identity & RBAC"| Auth0["Auth0 Identity Provider"]
+    Gateway -->|"Tenants, Sources, Settings"| PG[("PostgreSQL")]
+    Gateway -->|"Enqueue Crawl / Docs"| SQS["AWS SQS Queue"]
+    SQS --> Lambda["AWS Lambda Workers"]
+    Lambda -->|"Embed & Summarize"| Bedrock["AWS Bedrock"]
+    Gateway -->|"Scoped Chat Request"| MCP["Python MCP Servers & LangChain"]
+    MCP -->|"Semantic Cache Lookup"| Redis[("Redis Cache")]
+    MCP -->|"Rerank & Generate"| Bedrock
+```
+
+### 2.2 Runtime Components & Responsibilities
+
+| Service Layer | Primary Technology | Core Responsibility | Isolation Boundary |
+| :--- | :--- | :--- | :--- |
+| **Presentation & Embed** | Web App + JS Widget | Renders admin controls, starter prompts, and customer chat UI | Untrusted client surface; holds no tenant authority |
+| **API Gateway & Orchestration** | NestJS + Auth0 + RBAC | Validates JWTs, resolves organization context, enforces permissions | Authoritative perimeter for all user and tenant requests |
+| **Application Persistence** | PostgreSQL | Stores organizations, users, knowledge source metadata, and widget config | Scoped by server-resolved organization identifiers |
+| **Async Ingestion Pipeline** | AWS SQS + AWS Lambda | Processes websites and uploaded documents outside chat request paths | Triggered asynchronously; reports via shared-secret webhooks |
+| **Agentic Retrieval & MCP** | Python MCP + LangChain | Coordinates scoped retrieval, tool invocations, and grounded synthesis | Receives explicit tenant scope from the NestJS gateway |
+| **Inference & Semantic Cache** | AWS Bedrock + Redis | Executes embeddings, reranking, summarization, and low-latency cache hits | Namespaced keys and scoped retrieval queries per organization |
+
+### 2.3 Separation of Chat and Ingestion Workloads
+
+Crawling websites, parsing documents, generating summaries, and computing embeddings are bursty and latency-insensitive compared to live visitor chat. Decoupling ingestion through **AWS SQS** and **AWS Lambda** prevents large document uploads or re-indexing jobs from degrading conversational response times in the live chat path.
+
+---
+
+## 03 · Trust Boundary & Multi-Tenant Security
+
+### 3.1 Treating AI Output as Content, Not Authority
+
+A multi-tenant conversational assistant must protect more than login credentials. It must guarantee that one organization's proprietary documentation never surfaces in another organization's answers, and that neither prompt inputs nor model outputs can elevate privileges.
+
+<TaglineBand text="Treating AI output as content, not authority, while connecting customer questions directly to organization knowledge." />
+
+<Callout eyebrow="Core Design Decision" title="A deliberate trust boundary" variant="accent">
+  The key architectural decision was to treat AI output as content, not authority. The assistant helps users find information, while authentication, tenant resolution, and permission checks belong to the backend rather than the model, prompt, or client.
+</Callout>
+
+### 3.2 Gateway Auth0 Validation & Tenant Resolution
+
+The **NestJS gateway** serves as the central security boundary between browsers and downstream platform services. Protected routes validate **Auth0** tokens at the perimeter, and tenant context plus RBAC roles are derived strictly from verified server-side identity rather than organization IDs or role claims posted by the client.
+
+```typescript
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+
+@Injectable()
+export class TenantBoundaryGuard implements CanActivate {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest();
+    const verifiedClaims = req.auth0Payload; // Populated by JWT verification middleware
+
+    if (!verifiedClaims?.sub) {
+      throw new UnauthorizedException("Missing verified Auth0 identity");
+    }
+
+    // Never trust client-supplied orgId or role headers; resolve from server-side membership
+    const tenantContext = await this.membershipService.resolveTenantForUser(
+      verifiedClaims.sub,
+      req.params.organizationSlug
+    );
+
+    req.trustedTenant = {
+      organizationId: tenantContext.organizationId,
+      role: tenantContext.role,
+    };
+
+    return this.rbacPolicy.allows(tenantContext.role, req.routePermission);
+  }
+}
+```
+
+### 3.3 Service-to-Service Webhook Verification
+
+Internal callbacks—such as ingestion workers notifying the NestJS orchestration layer when a document batch finishes indexing—never run open on the internal network without verification. Webhook endpoints require a shared secret header verified in constant time before any PostgreSQL source status is mutated.
+
+```typescript
+import { timingSafeEqual } from "crypto";
+
+export function verifyInternalWebhookSecret(
+  providedSecret: string | undefined,
+  expectedSecret: string
+): boolean {
+  if (!providedSecret || !expectedSecret) return false;
+  const providedBuf = Buffer.from(providedSecret, "utf8");
+  const expectedBuf = Buffer.from(expectedSecret, "utf8");
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(providedBuf, expectedBuf);
+}
+```
+
+### 3.4 Risk Register & Architectural Mitigations
+
+| Threat / Risk Area | Failure Mode | Architectural Mitigation |
+| :--- | :--- | :--- |
+| **Cross-organization data exposure** | Retrieval query returns chunks belonging to another tenant | Every retrieval request and cache lookup is scoped to the server-resolved `organizationId` |
+| **Untrusted identity or permissions** | Client tampers with organization ID or role parameters | Auth0 token validation and RBAC checks execute exclusively at the NestJS gateway |
+| **Excessive privileges in the AI layer** | Model output attempts privileged state mutations or permission grants | The AI layer generates grounded text from retrieved context; gateway controls all privileged actions |
+| **Unprotected service-to-service calls** | Forged internal webhook triggers fraudulent state updates | Internal webhooks validate a shared secret before processing payloads |
+| **Credential exposure** | Secrets leak into application logs or client bundles | Environment-specific configuration isolates credentials from ordinary application flows |
+
+<Callout eyebrow="Ongoing Scope" title="Operational risks requiring continuous verification" variant="subtle">
+  As with any retrieval-augmented assistant, prompt injection resilience and factual answer accuracy remain ongoing operational risks rather than one-time solved problems. Tenant scoping across every retrieval path and active gateway RBAC checks are designed as core architectural boundaries that require continuous verification per deployment.
+</Callout>
+
+---
+
+## 04 · Ingestion, Retrieval & Caching Pipeline
+
+### 4.1 Asynchronous Document & Website Ingestion
+
+When an organization registers a website or uploads source documents through the admin dashboard, the NestJS gateway records the source metadata in **PostgreSQL** and publishes an ingestion job to **AWS SQS**. **AWS Lambda** workers consume queued jobs, extract clean text segments, and generate document summaries and embeddings via **AWS Bedrock**.
+
+```mermaid
+flowchart TD
+    Upload["Website URL / Document Upload"] --> Gateway["NestJS Gateway"]
+    Gateway -->|"Persist source state"| DB[("PostgreSQL")]
+    Gateway -->|"Publish job"| Queue["AWS SQS"]
+    Queue --> Worker["AWS Lambda Ingestion Worker"]
+    Worker -->|"Chunk & normalize text"| Summarize["AWS Bedrock Summarization"]
+    Summarize -->|"Generate vectors"| Embed["AWS Bedrock Embeddings"]
+    Embed -->|"Store tenant-scoped index"| Store[("Scoped Knowledge Index")]
+    Worker -->|"Signed webhook status update"| Gateway
+```
+
+### 4.2 AWS Bedrock Embedding, Reranking & Summarization
+
+Single-pass vector similarity often struggles with domain-specific terminology or multi-clause customer questions. To improve precision before final answer generation, the retrieval pipeline combines initial semantic candidate retrieval with **AWS Bedrock** reranking and document-level summarization.
+
+- **Document summarization** preserves high-level context alongside fine-grained passages so answers do not lose section intent.
+- **Embedding generation** converts normalized chunks into dense representations under consistent tenant namespaces.
+- **Reranking** orders candidate passages by semantic relevance to the visitor's actual query before assembling the prompt context.
+
+### 4.3 Redis Semantic Caching & Scoped Context Assembly
+
+Repeated customer questions (pricing, onboarding steps, account limits, support hours) represent a large share of website chat traffic. **Redis-based semantic caching** stores previously validated, organization-scoped query-response contexts so recurring questions resolve rapidly without repeating full retrieval and generation cycles—while strictly keying cache entries by organization scope to avoid cross-tenant cache bleed.
+
+---
+
+## 05 · Product Experience & Embeddable Widget
+
+### 5.1 Admin Knowledge & Widget Configuration
+
+Organization teams manage their entire assistant lifecycle from a unified web console:
+
+1. **Knowledge management**: Connect website URLs, upload documents, and monitor indexing status.
+2. **Brand & widget customization**: Match widget styling, greeting text, and visual placement to the host site.
+3. **Guided discovery**: Define suggested starter questions that steer first-time visitors toward high-value workflows.
+4. **Team access control**: Manage organization members and permissions through Auth0-backed RBAC.
+
+### 5.2 Embeddable JavaScript Widget Isolation
+
+On the customer side, the assistant runs via an **embeddable JS widget** dropped onto the organization's website or web app. Because the widget executes inside third-party browser environments, it is treated strictly as an untrusted presentation surface: it forwards visitor questions and configured public widget identifiers to the gateway, while all content retrieval, rate governance, and tenant enforcement occur server-side.
+
+### 5.3 Five Core Product Design Priorities
+
+<CardGrid columns={2}>
+  <DetailCard index="01" title="Useful answers over novelty">
+    The assistant is valuable when it helps people find accurate information reliably, not simply because it uses AI.
+  </DetailCard>
+  <DetailCard index="02" title="Organization-owned knowledge">
+    Responses remain grounded in the websites and documents each organization provides, curates, and maintains.
+  </DetailCard>
+  <DetailCard index="03" title="Simple customer access">
+    An embeddable widget brings conversational discovery directly onto the organization's existing website without forcing a separate destination.
+  </DetailCard>
+  <DetailCard index="04" title="Manageability">
+    Content sources, widget settings, users, and organizational controls live in one cohesive platform rather than fragmented tools.
+  </DetailCard>
+  <DetailCard index="05" title="Room to scale">
+    Content processing and live chat workloads are separated into distinct services so each plane can be operated and scaled independently.
+  </DetailCard>
+</CardGrid>
+
+---
+
+## 06 · Outcomes & Architectural Reflections
+
+### 6.1 Delivered Platform Capabilities
+
+Virtuelni Asistent brings together a multi-tenant content management workflow and a conversational customer interface in one platform. For visitors, it provides a direct path to grounded answers without digging through scattered documentation. For organizations, it establishes a configurable self-service channel anchored in their own content and guarded by clear tenant boundaries.
+
+Behind the interface, the production stack combines **NestJS** orchestration, **Python MCP servers**, and **LangChain** agentic workflows with **AWS Bedrock**, **AWS Lambda**, **AWS SQS**, **Redis**, **PostgreSQL**, and **Auth0**.
+
+### 6.2 Architectural Trade-Offs & Operational Lessons
+
+| Architectural Choice | Benefit Gained | Operational Trade-Off Managed |
+| :--- | :--- | :--- |
+| **NestJS gateway + Python MCP split** | Clear separation between TypeScript RBAC/API orchestration and Python AI tooling | Requires explicit shared-secret contracts and typed request boundaries across services |
+| **SQS + Lambda ingestion plane** | Isolates heavy crawling and embedding spikes from live chat latency | Eventual consistency between upload and index readiness, surfaced via webhook status updates |
+| **Redis semantic caching** | Reduces repeated Bedrock inference and reranking latency for common visitor queries | Requires strict organization-scoped cache keys and invalidation on source re-indexing |
+| **Gateway-only tenant enforcement** | Prevents prompt injection or client manipulation from crossing tenant boundaries | All downstream MCP and retrieval tools must accept only server-resolved tenant context |

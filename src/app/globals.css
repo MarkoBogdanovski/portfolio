@@ -183,32 +183,50 @@ h3 code {
   @apply !text-lg md:!text-xl;
 }
 
-pre {
+pre:not(.blog-code-pre) {
   @apply !px-0 rounded-lg overflow-x-auto py-4;
 }
 
-pre [data-line] {
+pre:not(.blog-code-pre) [data-line] {
   @apply px-4;
 }
 
-code {
-  @apply text-sm md:text-base !leading-loose;
+:not(pre) > code {
+  @apply text-[0.875em] leading-normal;
 }
 
 pre > code {
   counter-reset: line;
 }
 
+.blog-code-pre code span[style*="--shiki-light"],
 code[data-theme*=" "],
 code[data-theme*=" "] span {
   color: var(--shiki-light);
-  background-color: var(--shiki-light-bg);
 }
 
+.dark .blog-code-pre code span[style*="--shiki-dark"],
 .dark code[data-theme*=" "],
 .dark code[data-theme*=" "] span {
   color: var(--shiki-dark);
-  background-color: var(--shiki-dark-bg);
+}
+
+.blog-code-pre::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.blog-code-pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.blog-code-pre::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+.dark .blog-code-pre::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.22);
 }
 
 code[data-line-numbers] {
