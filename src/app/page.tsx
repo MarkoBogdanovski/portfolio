@@ -28,7 +28,7 @@ export default async function Page() {
     new Date(a.metadata.publishedAt) > new Date(b.metadata.publishedAt) ? -1 : 1
   );
 
-  const secondaryProjects = DATA.projects.slice(1);
+  const projects = DATA.projects;
 
   return (
     <main className="min-h-screen">
@@ -201,7 +201,7 @@ export default async function Page() {
             </p>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {secondaryProjects.map((project) => (
+            {projects.map((project) => (
               <ProjectCard
                 key={project.title}
                 href={project.href}

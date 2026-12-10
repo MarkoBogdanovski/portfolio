@@ -434,39 +434,18 @@ export const DATA = {
     },
     {
       issuer: "IBM",
+      href: "https://www.coursera.org/account/accomplishments/verify/IWN98N4LHX8F",
       title: "Agentic AI with LangChain and LangGraph",
+      date: "2026-05",
+    },
+    {
+      issuer: "IBM",
+      href: "https://www.coursera.org/account/accomplishments/verify/6F5H2B5O6C2R",
+      title: "Build AI Agents using MCP",
       date: "2026-05",
     },
   ],
   projects: [
-    {
-      title: "Aisec",
-      href: "https://aisec.vercel.app/",
-      dates: "March 2026",
-      active: true,
-      description:
-        "A web platform for an AI-powered Web3 security platform that provides smart contract analysis, vulnerability detection, and real-time security monitoring.",
-      technologies: [
-        "NextJs",
-        "NestJS",
-        "Supabase",
-        "Github Actions",
-        "Azure",
-        "Docker",
-        "Tailwind",
-        "WebSockets",
-      ],
-      links: [
-        {
-          type: "Official Repository",
-          href: "https://github.com/MarkoBogdanovski/aisec",
-          icon: <Icons.github className="size-3" />,
-        },
-      ],
-      image: "",
-      video:
-        "https://res.cloudinary.com/dwl9ar0hz/video/upload/v1776333236/linkedin-video_rqerle.mp4",
-    },
     {
       title: "Obba",
       href: "https://www.producthunt.com/products/obba-store",
