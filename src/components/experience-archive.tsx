@@ -123,13 +123,17 @@ export function ExperienceArchive({
             <AnimatePresence initial={false}>
               {isOpen && hasDetails ? (
                 <motion.div
-                  initial={{ opacity: 0, y: prefersReducedMotion ? 0 : -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.35, ease: MONOGRAPH_EASE }}
-                  className="border-t border-border px-4 pb-5 pt-4 sm:px-5"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : 0.35,
+                    ease: MONOGRAPH_EASE,
+                  }}
+                  className="overflow-hidden"
                 >
-                  <div className="space-y-4 sm:pl-10">
+                  <div className="border-t border-border px-4 pb-5 pt-4 sm:px-5">
+                    <div className="space-y-4 sm:pl-10">
                     <div className="flex flex-wrap items-center justify-between gap-2 sm:hidden">
                       <span className="font-mono caption-4 tabular-nums text-muted-foreground">
                         {formatResumePeriod(entry.startDate, entry.endDate)}
@@ -229,6 +233,7 @@ export function ExperienceArchive({
                       ) : null}
                     </div>
                   </div>
+                </div>
                 </motion.div>
               ) : null}
             </AnimatePresence>
