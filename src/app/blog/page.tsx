@@ -1,12 +1,39 @@
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/monograph-icons";
 import { SectionReveal } from "@/components/monograph-motion";
 import { getBlogPosts } from "@/data/blog";
+import { DATA } from "@/data/resume";
 import { formatDate } from "@/lib/utils";
+import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata = {
+const blogOgImage = `${DATA.url}/og?${new URLSearchParams({
+  title: "Engineering Notes & Architecture Writeups",
+  eyebrow: "BLOG",
+}).toString()}`;
+
+export const metadata: Metadata = {
   title: "Blog",
   description: "Technical writing on software engineering, security, and systems.",
+  openGraph: {
+    title: `Blog | ${DATA.name}`,
+    description: "Technical writing on software engineering, security, and systems.",
+    url: `${DATA.url}/blog`,
+    type: "website",
+    images: [
+      {
+        url: blogOgImage,
+        width: 1200,
+        height: 630,
+        alt: `Blog | ${DATA.name}`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `Blog | ${DATA.name}`,
+    description: "Technical writing on software engineering, security, and systems.",
+    images: [blogOgImage],
+  },
 };
 
 export default async function BlogPage() {

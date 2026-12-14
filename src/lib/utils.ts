@@ -9,6 +9,28 @@ export function companySlug(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
+export function formatStaticDate(date?: string | Date | null) {
+  if (!date) return "";
+
+  let isoInput = date instanceof Date ? date.toISOString() : String(date).trim();
+  if (!isoInput) return "";
+
+  if (!isoInput.includes("T")) {
+    isoInput = `${isoInput}T00:00:00`;
+  }
+
+  const parsed = new Date(isoInput);
+  if (Number.isNaN(parsed.getTime())) {
+    return typeof date === "string" ? date : "";
+  }
+
+  return parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function formatDate(date?: string | Date | null) {
   if (!date) return "";
 

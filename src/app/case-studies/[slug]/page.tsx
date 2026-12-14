@@ -33,6 +33,14 @@ export async function generateMetadata({
   }
 
   const fullTitle = `${study.metadata.projectName}: ${study.metadata.titleLine1} ${study.metadata.titleLine2}`.trim();
+  const ogParams = new URLSearchParams({
+    title: fullTitle,
+    eyebrow: "CASE STUDY",
+  });
+  if (study.metadata.stack.length > 0) {
+    ogParams.set("tags", study.metadata.stack.slice(0, 3).join(","));
+  }
+  const ogImage = `${DATA.url}/og?${ogParams.toString()}`;
 
   return {
     title: fullTitle,
@@ -42,11 +50,20 @@ export async function generateMetadata({
       description: study.metadata.summary,
       url: `${DATA.url}/case-studies/${study.slug}`,
       type: "article",
+      images: [
+        {
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          alt: fullTitle,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: `${fullTitle} | ${DATA.name}`,
       description: study.metadata.summary,
+      images: [ogImage],
     },
   };
 }

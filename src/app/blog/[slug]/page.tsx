@@ -13,7 +13,7 @@ import { ArrowLeftIcon } from "@/components/monograph-icons";
 import { Badge } from "@/components/ui/badge";
 import { getPost } from "@/data/blog";
 import { DATA } from "@/data/resume";
-import { cn, formatDate } from "@/lib/utils";
+import { cn, formatDate, formatStaticDate } from "@/lib/utils";
 import "katex/dist/katex.min.css";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -35,10 +35,20 @@ export async function generateMetadata({
       publishedAt: publishedTime,
       summary: description,
       image,
+      tags,
     } = post.metadata;
+    const ogParams = new URLSearchParams({ title });
+    if (publishedTime) {
+      ogParams.set("date", formatStaticDate(publishedTime));
+    }
+    if (tags && tags.length > 0) {
+      ogParams.set("tags", tags.slice(0, 3).join(","));
+    }
     const ogImage = image
-      ? `${DATA.url}${image}`
-      : `${DATA.url}/og?title=${encodeURIComponent(title)}`;
+      ? image.startsWith("http")
+        ? image
+        : `${DATA.url}${image}`
+      : `${DATA.url}/og?${ogParams.toString()}`;
 
     return {
       title,
@@ -49,7 +59,14 @@ export async function generateMetadata({
         type: "article",
         publishedTime,
         url: `${DATA.url}/blog/${post.slug}`,
-        images: [{ url: ogImage }],
+        images: [
+          {
+            url: ogImage,
+            width: 1200,
+            height: 630,
+            alt: title,
+          },
+        ],
       },
       twitter: {
         card: "summary_large_image",
@@ -102,8 +119,18 @@ export default async function Blog({
             dateModified: post.metadata.publishedAt,
             description: post.metadata.summary,
             image: post.metadata.image
-              ? `${DATA.url}${post.metadata.image}`
-              : `${DATA.url}/og?title=${encodeURIComponent(post.metadata.title)}`,
+              ? post.metadata.image.startsWith("http")
+                ? post.metadata.image
+                : `${DATA.url}${post.metadata.image}`
+              : `${DATA.url}/og?${new URLSearchParams({
+                  title: post.metadata.title,
+                  ...(post.metadata.publishedAt
+                    ? { date: formatStaticDate(post.metadata.publishedAt) }
+                    : {}),
+                  ...(post.metadata.tags && post.metadata.tags.length > 0
+                    ? { tags: post.metadata.tags.slice(0, 3).join(",") }
+                    : {}),
+                }).toString()}`,
             url: `${DATA.url}/blog/${post.slug}`,
             author: {
               "@type": "Person",

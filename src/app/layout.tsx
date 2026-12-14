@@ -35,6 +35,14 @@ export const metadata: Metadata = {
     siteName: DATA.name,
     locale: "en_US",
     type: "website",
+    images: [
+      {
+        url: "/images/blog-cover.jpg",
+        width: 1344,
+        height: 756,
+        alt: `${DATA.name} | AI & Platform Engineering`,
+      },
+    ],
   },
   robots: {
     index: true,
@@ -51,6 +59,7 @@ export const metadata: Metadata = {
     title: `${DATA.name} | AI & Platform Engineering`,
     description: DATA.description,
     card: "summary_large_image",
+    images: ["/images/blog-cover.jpg"],
   },
 };
 
