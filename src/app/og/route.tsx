@@ -23,9 +23,8 @@ function arrayBufferToDataUri(buffer: ArrayBuffer | null, mimeType: string): str
   if (!buffer) return null;
   const bytes = new Uint8Array(buffer);
   let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
   }
   return `data:${mimeType};base64,${btoa(binary)}`;
 }
