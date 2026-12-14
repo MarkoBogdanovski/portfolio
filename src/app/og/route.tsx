@@ -7,15 +7,11 @@ export const runtime = "edge";
 const WIDTH = 1200;
 const HEIGHT = 630;
 
-const coverImagePromise = fetch(
-  new URL("../../../public/images/blog-cover.jpg", import.meta.url)
-)
+const coverImagePromise = fetch(new URL("./cover.jpg", import.meta.url))
   .then((res) => (res.ok ? res.arrayBuffer() : null))
   .catch(() => null);
 
-const avatarImagePromise = fetch(
-  new URL("../../../public/marko-bogdanovski.jpg", import.meta.url)
-)
+const avatarImagePromise = fetch(new URL("./avatar.jpg", import.meta.url))
   .then((res) => (res.ok ? res.arrayBuffer() : null))
   .catch(() => null);
 
@@ -91,13 +87,13 @@ export async function GET(request: Request) {
             src={coverDataUri}
             alt=""
             width={1200}
-            height={675}
+            height={630}
             style={{
               position: "absolute",
-              top: "-22px",
+              top: "0px",
               left: "0px",
               width: "1200px",
-              height: "675px",
+              height: "630px",
             }}
           />
         ) : null}
