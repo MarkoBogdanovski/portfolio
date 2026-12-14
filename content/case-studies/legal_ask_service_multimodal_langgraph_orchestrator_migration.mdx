@@ -1,0 +1,872 @@
+---
+number: "03"
+aliases:
+  - "legal-ask-service"
+  - "multimodal-langgraph-ask"
+  - "langgraph-ask-orchestrator"
+  - "ask-service-migration"
+projectName: "Legal Ask Service"
+projectType: "Multimodal LangGraph legal question-answering orchestrator"
+focus: "Migration from classical single-modal top-K RAG to a stateful multimodal LangGraph orchestrator with metadata-aware evidence grouping, claim-level grounding, parallel model-raced citation verification, and final judge gating"
+title: "Legal Ask Service"
+titleLine1: "Multimodal LangGraph"
+titleLine2: "Ask Orchestrator"
+summary: "An engineering design and migration specification for evolving a classical single-modal legal Ask service into a multimodal LangGraph orchestration layer with structured visual context, legal metadata grouping, claim-level evidence mapping, parallel model-raced citation verification, and LLM-as-a-Judge evaluation."
+tagline: "Treating retrieved legal sources as authoritative evidence while combining structured multimodal inspection, status-aware grouping, model-raced citation verification, and bounded abstention."
+liveUrl: ""
+publishedAt: "2026-12-12"
+metadataSpecs:
+  - label: "Project type"
+    value: "Multimodal LangGraph legal question-answering orchestrator"
+  - label: "Architecture"
+    value: "Multimodal Inspection + Metadata-Aware Classification + Grounded Generation + Model-Raced Citation Verification + Final Judge"
+  - label: "Stack"
+    value: "LangGraph, Python TypedDict State Contracts, Deterministic Citation Verifiers, Multi-Model Verifier Ensemble, LLM-as-a-Judge"
+  - label: "Primary objective"
+    value: "Deliver currency-aware, claim-verified legal answers or auditable abstentions across text and visual legal inputs"
+stack:
+  - "LangGraph"
+  - "Multimodal RAG"
+  - "TypedDict State"
+  - "Deterministic Verification"
+  - "Model Racing"
+  - "LLM-as-a-Judge"
+  - "Checkpointing"
+  - "Abstention Gates"
+trustBoundarySummary: "Retrieved legal sources and ETL-validated metadata govern legal authority. Visual attachments and OCR outputs are untrusted query inputs, not legal proof. Model agreement increases verification confidence but never establishes legal correctness; unresolved or unsupported claims route to revision or explicit abstention."
+experienceSteps:
+  - step: "01"
+    title: "Inspect prompt & visuals"
+    detail: "Extract visible citations, dates, highlighted passages, and OCR confidence into structured visual_context without treating raw OCR as legal authority."
+    actor: "Attachment & Prompt Inspector"
+  - step: "02"
+    title: "Build query & context"
+    detail: "Combine user prompt, conversation history, and reliable visual cues into search_query and legal_query_context without letting low-confidence OCR over-constrain search."
+    actor: "Multimodal / Text Query Builder"
+  - step: "03"
+    title: "Classify & group evidence"
+    detail: "Tag retrieved chunks across independent validity, authority, temporal, relationship, and relevance dimensions; group into current_controlling, limiting_or_overturning, repealed_or_overturned, and off_target."
+    actor: "Metadata Validator & Classifier"
+  - step: "04"
+    title: "Gate & draft answer"
+    detail: "Evaluate evidence sufficiency (GENERATE, REFINE, or ABSTAIN) and synthesize a claim-traceable draft strictly from selected controlling and limiting evidence."
+    actor: "Evidence Gate & Answer Generator"
+  - step: "05"
+    title: "Verify, judge & adjudicate"
+    detail: "Run deterministic citation checks, parallel model-raced claim verification, disagreement adjudication, and a low-temperature LLM-as-a-Judge before releasing or abstaining."
+    actor: "Citation Verifiers, Adjudicator & Final Judge"
+boundaryLayers:
+  - layer: "Multimodal Input & Query Layer"
+    role: "Untrusted visual/text intake & scoped query assembly"
+    controls:
+      - "Captures attachment provenance, OCR confidence, cropped/illegible warnings, and prompt-injection indicators"
+      - "Prevents low-confidence OCR from acting as a hard exact-match filter without corroboration"
+      - "Separates user-specific temporal scope (as_of_date, event_date, question_temporal_mode) from raw publication dates"
+  - layer: "Metadata & Evidence Gate Layer"
+    role: "ETL contract validation, status grouping & sufficiency gating"
+    controls:
+      - "Consumes ETL-enriched metadata and preserves provenance, confidence, and review status without re-running full ETL"
+      - "Excludes repealed, superseded, or overturned provisions from active law unless historical scope applies"
+      - "Routes to GENERATE, REFINE (within bounded budget), or ABSTAIN when evidence is insufficient or conflicted"
+  - layer: "Verification, Judge & State Layer"
+    role: "Claim-level grounding, parallel model racing & deterministic recovery"
+    controls:
+      - "Executes deterministic source/version/provision/span checks before parallel verifier model racing"
+      - "Treats malformed or timed-out verifier outputs as UNVERIFIABLE and routes disagreements to adjudication or abstention"
+      - "Enforces final LLM-as-a-Judge hard-failure rules, immutable draft/claim hashes, and independent retry budgets"
+---
+
+## Table of Contents
+
+- [01 · Migration Scope, Failure Modes & Architectural Goals](#01--migration-scope-failure-modes--architectural-goals)
+  - [1.1 Why Migrate from Classical Single-Modal RAG](#11-why-migrate-from-classical-single-modal-rag)
+  - [1.2 Core Architectural Goals, Non-Goals & Success Conditions](#12-core-architectural-goals-non-goals--success-conditions)
+  - [1.3 Before-and-After Migration Comparison](#13-before-and-after-migration-comparison)
+  - [1.4 Normative Language & Scope Boundaries](#14-normative-language--scope-boundaries)
+- [02 · LangGraph Orchestration Topology & Multimodal Context](#02--langgraph-orchestration-topology--multimodal-context)
+  - [2.1 Target LangGraph Orchestration Topology](#21-target-langgraph-orchestration-topology)
+  - [2.2 Component Responsibility Boundaries](#22-component-responsibility-boundaries)
+  - [2.3 Multimodal Input Processing & Query Construction](#23-multimodal-input-processing--query-construction)
+- [03 · Legal Metadata, Temporal Applicability & Evidence Gating](#03--legal-metadata-temporal-applicability--evidence-gating)
+  - [3.1 ETL Metadata Contract & Consumption Rules](#31-etl-metadata-contract--consumption-rules)
+  - [3.2 Metadata-Aware Classification & Operational Grouping](#32-metadata-aware-classification--operational-grouping)
+  - [3.3 Legal Validity, Temporal Applicability & Anti-Overturn Rules](#33-legal-validity-temporal-applicability--anti-overturn-rules)
+  - [3.4 Evidence Sufficiency & Generation Decision Gates](#34-evidence-sufficiency--generation-decision-gates)
+- [04 · Grounded Generation, Model-Raced Verification & Judge Gating](#04--grounded-generation-model-raced-verification--judge-gating)
+  - [4.1 Grounded Answer Generation & Claim Materiality](#41-grounded-answer-generation--claim-materiality)
+  - [4.2 Deterministic Citation Checks & Parallel Model Racing](#42-deterministic-citation-checks--parallel-model-racing)
+  - [4.3 Adjudication, LLM-as-a-Judge & Bounded Revision/Abstention](#43-adjudication-llm-as-a-judge--bounded-revisionabstention)
+- [05 · State Management, Checkpointing, Security & Observability](#05--state-management-checkpointing-security--observability)
+  - [5.1 LangGraph State Schema, Reducers & Lifecycle](#51-langgraph-state-schema-reducers--lifecycle)
+  - [5.2 Retry Budgets, Checkpointing & Recovery Invariants](#52-retry-budgets-checkpointing--recovery-invariants)
+  - [5.3 Multimodal Security, Privacy & Prompt-Injection Defense](#53-multimodal-security-privacy--prompt-injection-defense)
+  - [5.4 Observability, Cost Attribution & Runtime Trade-Offs](#54-observability-cost-attribution--runtime-trade-offs)
+- [06 · Evaluation, Rollout Gates & Reference Contracts](#06--evaluation-rollout-gates--reference-contracts)
+  - [6.1 Golden Evaluation Suite, Metrics & Model-Race Calibration](#61-golden-evaluation-suite-metrics--model-race-calibration)
+  - [6.2 Phased Rollout Strategy, Readiness Gates & Roadmap](#62-phased-rollout-strategy-readiness-gates--roadmap)
+  - [6.3 Core Python TypedDict Contracts & Judge Schema](#63-core-python-typeddict-contracts--judge-schema)
+  - [6.4 Final Architecture Principle & Maintenance Rules](#64-final-architecture-principle--maintenance-rules)
+
+---
+
+## 01 · Migration Scope, Failure Modes & Architectural Goals
+
+### 1.1 Why Migrate from Classical Single-Modal RAG
+
+This specification defines the architecture, component responsibilities, execution contracts, verification policies, operational controls, and production acceptance criteria for migrating a legal Ask service from classical single-modal retrieval-augmented generation (RAG) into a stateful **multimodal LangGraph orchestration layer**.
+
+An earlier single-modal Ask gateway—built around text query rewriting, a single top-$K$ retrieval pass, and direct generation without a judge—struggles across three operational failure modes:
+
+1. **Single-Modal & Noisy Visual Inputs:** When users attach photos of notices, cropped statutory clauses, or scanned pages, a text-only gateway either ignores visual cues or dumps raw OCR/extracted text into a single rewritten query. That can miss controlling rules or pull off-target passages.
+2. **Unclassified Top-$K$ Search Results:** A single top-$K$ lookup often mixes active provisions, unamended earlier versions, repealed or overturned rules, and tangentially related chunks. Passing an unclassified top-$K$ list straight to the generator forces the model to guess which hits actually govern.
+3. **Outdated, Repealed, or Overturned Rules Without Judge Gating:** Without status grouping and an evaluator step, a generator can still state an outdated or unamended provision, repeat a rule that was repealed or overturned in matching cases, cite mismatched articles, or extrapolate beyond retrieved text.
+
+#### Migration Focus Areas
+
+<CardGrid columns={3}>
+  <DetailCard index="01" title="Multimodal Intake">
+    Structured visual_context extraction with OCR confidence, provenance, cropped/illegible warnings, and prompt-injection isolation
+  </DetailCard>
+  <DetailCard index="02" title="Metadata & Status Grouping">
+    Independent classification across currency, authority, temporal scope, relationships, and relevance before generation
+  </DetailCard>
+  <DetailCard index="03" title="Anti-Staleness & Anti-Overturn">
+    Enforcing latest valid interpretations and excluding repealed, superseded, or overturned provisions from active law
+  </DetailCard>
+  <DetailCard index="04" title="Claim-Level Grounding">
+    Materiality tagging (critical, material, minor) and deterministic source/version/provision/span checks prior to model calls
+  </DetailCard>
+  <DetailCard index="05" title="Parallel Model Racing">
+    Independent concurrent verifier models with quorum rules, hard-failure gates, and disagreement adjudication
+  </DetailCard>
+  <DetailCard index="06" title="Judge & Bounded Abstention">
+    Low-temperature LLM-as-a-Judge gating, capped retry budgets, and auditable abstention when support is missing
+  </DetailCard>
+</CardGrid>
+
+---
+
+### 1.2 Core Architectural Goals, Non-Goals & Success Conditions
+
+The migrated system is intended to:
+
+- Preserve multimodal context without treating OCR as authoritative legal evidence.
+- Use legal metadata and retrieved source material to constrain answer generation.
+- Separate evidence selection from answer generation.
+- Verify material claims against their cited source passages.
+- Use bounded refinement and explicit abstention instead of unsupported completion.
+- Retain enough provenance and execution telemetry to investigate and reproduce decisions.
+
+**Non-goals:**
+
+- Reimplementing document-level legal metadata enrichment already performed by ETL.
+- Treating model consensus as a replacement for authoritative source evidence.
+- Guaranteeing legal correctness solely through an aggregate judge score.
+
+**System-level success conditions:** A successful turn produces either (a) an answer whose material claims are supported by resolved evidence and pass the configured verification gates, or (b) an explicit abstention or escalation outcome with a reason that can be audited.
+
+### 1.3 Before-and-After Migration Comparison
+
+#### Classical Single-Modal Gateway vs. Stateful LangGraph Orchestrator
+
+```mermaid
+flowchart LR
+    subgraph OldGateway["Classical Single-Modal Ask Gateway (Query Rewrite + Top-K)"]
+        U["Text Prompt + History"] --> RW["Text Query Rewriter"]
+        RW --> VDB[("Top-K Search Index")]
+        VDB -->|"Flat Top-K Hits (No Grouping or Judge)"| Gen1["Direct Answer Generator"]
+        Gen1 --> Risk["Stale Law, Mismatched Citations & Hallucinations"]
+    end
+
+    subgraph StatefulGraph["Stateful LangGraph + Judge Orchestrator"]
+        U2["Prompt + History + Visual Attachment"] --> VC["Structured Visual Context"]
+        VC --> Search2["Scoped Legal Search"]
+        Search2 --> Group["Classify, Group & Decide"]
+        Group --> Gen2["Grounded Answer Generator"]
+        Gen2 --> Judge["LLM-as-a-Judge Evaluator"]
+        Judge -->|"Verified or Safe Abstention"| Out2["Auditable Ask Response"]
+    end
+```
+
+#### Side-by-Side Architectural Diff
+
+| Architectural Layer | Before: Classical Single-Modal Top-$K$ Gateway | After: Multimodal LangGraph + Judge | Concrete Impact on Ask Service |
+|---|---|---|---|
+| **Input & Modality** | Text query rewriter; attachments omitted or dumped as raw OCR | Inspects attachments into structured `visual_context` and builds a targeted `search_query` | Preserves visual clues and confidence without letting noisy OCR break retrieval |
+| **Retrieval & Grouping** | Single top-$K$ pass with flat ungrouped chunks | Classifies each result, groups by status/relevance, and decides (`GENERATE`, `REFINE`, `ABSTAIN`) | Prevents repealed, superseded, or off-target hits from silently governing the answer |
+| **Outdated / Overturned Law** | May quote or blend repealed, superseded, or overturned provisions | Checks currency, amendments, repeals, and overturns; enforces latest controlling interpretation | Blocks stale or overturned rules in matching cases unless historical scope is asked |
+| **Grounding Verification** | No judge evaluator; relies on direct generation | Runs an explicit LLM-as-a-Judge node comparing `draft_answer` against `retrieved_docs` | Catches unsupported claims, mismatched citations, and currency violations |
+| **Failure Handling** | Returns a direct answer from top-$K$ hits | Loops to refinement (up to `max_retries`) or routes cleanly to `ABSTAIN` | Avoids guessing when valid or current support is missing |
+
+### 1.4 Normative Language & Scope Boundaries
+
+- The terms **MUST**, **MUST NOT**, **SHOULD**, and **MAY** indicate requirement strength. Where a threshold or model choice is described as an initial recommendation, it must be calibrated against the system's own labeled evaluation data before production enforcement.
+- The ETL pipeline extracts and enriches document-level legal metadata. The Ask service consumes and validates that metadata; it does not silently recreate document-level ETL enrichment.
+- The Ask service remains responsible for interpreting the user's question context, selecting applicable retrieved evidence, grounding claims, verifying citations, and deciding whether to answer, refine, or abstain.
+- Retrieved legal material is the source of support for generated legal claims. Model knowledge is not a substitute for retrieved evidence.
+- Model racing is an evidence-verification ensemble, not a first-response-wins mechanism. Model agreement increases confidence but does not establish legal correctness.
+
+---
+
+## 02 · LangGraph Orchestration Topology & Multimodal Context
+
+### 2.1 Target LangGraph Orchestration Topology
+
+The architecture separates multimodal inspection, retrieval, metadata-aware evidence selection, generation, citation verification, final evaluation, and response formatting.
+
+```mermaid
+flowchart TD
+    START(["Ask Request"]) --> PARSE_MM["Attachment & Prompt Inspector"]
+    PARSE_MM --> HAS_VISUAL{"Visual Attachment Present?"}
+    HAS_VISUAL -->|"Yes"| BUILD_MM_Q["Multimodal Query Builder"]
+    HAS_VISUAL -->|"No"| BUILD_TXT_Q["Text & History Query Builder"]
+
+    BUILD_MM_Q --> RAG_SEARCH["RAG Legal Search Node"]
+    BUILD_TXT_Q --> RAG_SEARCH
+
+    RAG_SEARCH --> CLASSIFY["Classify, Group & Decide Node"]
+    CLASSIFY --> DECIDE_SEARCH{"Search Decision"}
+
+    DECIDE_SEARCH -->|"ABSTAIN"| ABSTAIN["Abstain Node"]
+    DECIDE_SEARCH -->|"REFINE & retry_count < Max"| REFINE_Q["Search Refinement Node"]
+    DECIDE_SEARCH -->|"GENERATE"| GENERATE["Answer Generator Node"]
+
+    REFINE_Q --> RAG_SEARCH
+
+    GENERATE --> JUDGE["LLM-as-a-Judge Node"]
+    JUDGE --> DECIDE_JUDGE{"Judge Verdict"}
+
+    DECIDE_JUDGE -->|"PASS"| FORMAT["Format Final Ask Response"]
+    DECIDE_JUDGE -->|"FAIL & retry_count < Max"| REFINE_A["Answer / Query Refinement Node"]
+    DECIDE_JUDGE -->|"FAIL & retry_count >= Max"| ABSTAIN
+
+    REFINE_A --> RAG_SEARCH
+    FORMAT --> END(["Ask Response"])
+    ABSTAIN --> END
+```
+
+#### End-to-End Turn Flow
+
+1. Accept the Ask request and active conversation context.
+2. Inspect attachments and build structured visual context when needed.
+3. Construct a normalized search query and legal query context.
+4. Retrieve candidate evidence.
+5. Validate and apply ETL-supplied metadata.
+6. Group evidence and evaluate sufficiency.
+7. Generate a draft only when the evidence gate permits it.
+8. Extract material claims and map citations to source passages.
+9. Run deterministic citation checks and parallel model verification.
+10. Apply adjudication and final judge policies.
+11. Revise within bounded budgets or return a safe abstention.
+12. Persist the trace and return the final response.
+
+### 2.2 Component Responsibility Boundaries
+
+| Component | Owns | Does Not Own |
+|---|---|---|
+| Attachment inspector | Extracting visual context and extraction warnings | Establishing legal authority |
+| Query builder | Combining the question, relevant history, and visual cues | Inventing legal facts |
+| Retrieval node | Fetching candidate legal chunks | Deciding final legal applicability alone |
+| Metadata validator / classifier | Validating and interpreting supplied metadata for the current query | Re-running the ETL enrichment pipeline |
+| Evidence gate | Choosing generate, refine, or abstain | Drafting the legal answer |
+| Answer generator | Producing an evidence-grounded draft | Self-certifying its citations |
+| Citation verifier ensemble | Checking claim-to-source support | Replacing source provenance checks |
+| Final judge | Evaluating the complete answer against evidence and policy | Overriding deterministic hard failures |
+| Response formatter | Returning answer, citations, and status | Changing the judge's decision |
+
+**Acceptance criteria:** Every component has a named responsibility and explicit boundary; all graph paths terminate in a response or a typed failure/abstention; the answer generator cannot bypass citation verification for material legal claims; model-race outputs and final judge decisions are traceable to immutable input versions.
+
+### 2.3 Multimodal Input Processing & Query Construction
+
+Visual attachments clarify what the user is asking about and supply search terms. They do not override authoritative legal search results and must not be treated as verified legal text.
+
+```mermaid
+flowchart TD
+    A["Ask Request"] --> B["Inspect Prompt and Attachments"]
+    B --> C{"Visual Attachment Present?"}
+    C -->|"Yes"| D["Extract Text, Dates and Visible References"]
+    C -->|"No"| E["Use Text and Conversation History"]
+    D --> F["Attach Extraction Confidence and Provenance"]
+    E --> G["Build Query Context"]
+    F --> G
+    G --> H["Construct Normalized Search Query"]
+    H --> I["Legal Retrieval"]
+```
+
+- **Capture in `visual_context`:** Attachment identifier and media type; extracted text and visible legal references; visible dates, names, article/section markers, and highlighted passages; page or image region provenance where available; OCR/extraction confidence; cropped, illegible, or ambiguous regions; and potential prompt-injection content treated strictly as untrusted document text.
+- **Query construction:** Extract visual cues into `visual_context`, then combine the user's question, relevant prior turns in `messages`, and reliable visual cues into `search_query`. The visual context **SHOULD** distinguish observed text from inferred interpretation; low-confidence OCR **MUST NOT** be used as a hard exact-match filter without corroboration.
+- **Failure handling:** If extraction fails, continue with text when sufficient; preserve uncertainty rather than silently normalizing ambiguous visible citations/dates; request clarification if an unreadable image is central to the question; never promote OCR output to legal authority without resolving it against retrieved source material.
+
+---
+
+## 03 · Legal Metadata, Temporal Applicability & Evidence Gating
+
+### 3.1 ETL Metadata Contract & Consumption Rules
+
+The ETL pipeline extracts, enriches, and persists document-level legal metadata. The Ask service consumes that metadata and applies it to the user's question without duplicating document-level classification at query time.
+
+| Responsibility | ETL Pipeline | Ask Service |
+|---|---|---|
+| Extract document text and structure | Primary | No |
+| Enrich jurisdiction and document type | Primary | Consume |
+| Extract publication/effective dates | Primary | Validate and use |
+| Identify amendment/repeal relationships | Primary | Consume and resolve for query |
+| Preserve source provenance and version | Primary | Preserve in evidence manifest |
+| Interpret user-specific temporal scope | No | Primary |
+| Select applicable evidence | No | Primary |
+| Verify claims and citations in the answer | No | Primary |
+
+**Consumption & quality rules:**
+
+- LLM-produced metadata is not automatically ground truth; preserve provenance, confidence, validation status, and review status for metadata fields that materially affect legal applicability.
+- Before generation, validate required identifiers and provenance, date ranges, relationship targets, and consistency of validity fields; keep `unknown` or `disputed` status visible downstream.
+- The Ask service **MUST** consume ETL-provided legal metadata, preserve source identifiers/versions/provenance in the evidence manifest, keep missing/disputed/conflicting metadata visible, and never treat field presence alone as proof of correctness.
+- If required metadata is missing or contradictory, exclude the affected item from a current-controlling evidence group, seek corroborating evidence where possible, or abstain when the gap is material.
+
+### 3.2 Metadata-Aware Classification & Operational Grouping
+
+Retrieval returns candidate material, not a ready-to-use legal answer. Search results must be classified and grouped before generation.
+
+```mermaid
+flowchart TD
+    TOPK["Retrieved RAG Chunks"] --> CLS["Classify Status & Relevance"]
+    CLS --> GA["Group A: Current & Controlling"]
+    CLS --> GB["Group B: Limiting, Amending & Overturning"]
+    CLS --> GC["Group C: Repealed / Overturned"]
+    CLS --> GD["Group D: Off-Target"]
+
+    GA --> DEC{"Decision Gate"}
+    GB --> DEC
+    GC -. "Excluded as Active Law" .-> DEC
+    GD -. "Filtered Out" .-> DEC
+
+    DEC -->|"Sufficient Current Basis"| GEN["Generate Grounded Answer"]
+    DEC -->|"Partial / Missing Target"| REF["Refine Search"]
+    DEC -->|"No Valid Basis"| ABS["Abstain"]
+```
+
+- **Classification axes:** Tag every item in `retrieved_docs` by **Validity / Currency Status** (`current_controlling`, `superseded_or_amended`, `repealed_or_overturned`, or `historical_in_scope` when explicitly asked) and **Question Relevance** (`directly_responsive`, `contextual_or_limiting`, or `off_target`).
+- **Separate dimensions:** Keep legal validity/currency status, authority level, temporal applicability, legal relationship (`amends`, `repeals`, `supersedes`, `interprets`, `limits`, `invalidates`), and question relevance separate. Derive operational groups (`current_controlling`, `limiting_or_overturning`, `historical_in_scope`, `repealed_or_overturned`, `uncertain_status`, `off_target`) from those dimensions rather than collapsing multiple legal concepts into one label.
+- **Rules & failure handling:** Never pass a flat, unclassified top-$K$ list directly to generation; keep limiting, exception, and overturning material available to the evidence gate; exclude repealed or overturned material as active law; route uncertain status to refinement or abstention.
+
+### 3.3 Legal Validity, Temporal Applicability & Anti-Overturn Rules
+
+The service must distinguish the latest publication from the rule applicable to the user's facts and relevant date. Currentness is not inferred from recency alone.
+
+In legal question answering, citing an **outdated law**, an **unamended pre-revision text**, or a **rule that was repealed or overturned in cases matching what the user is asking** is a critical failure—even if that text appeared in `retrieved_docs`:
+
+1. **Default to Current / Latest Controlling Interpretation:** Unless the user explicitly asks about a historical date or past legal regime, the answer must reflect the **latest valid interpretation and current text** supported by `retrieved_docs`—incorporating later amendments, exceptions, or controlling interpretations that govern the question.
+2. **Exclude Repealed or Overturned Rules as Active Law:** Provisions marked as repealed, superseded, or overturned in cases matching the user's situation must **not** be presented as current binding law. If a document shows that an earlier rule was overturned or superseded in matching cases, the answer must rely on the current/controlling position (or abstain if the replacement text is missing from `retrieved_docs`).
+3. **Surface Relevant Conflicts or Narrowed Scope:** Where `retrieved_docs` show a narrower scope, an exception, or an unresolved split in the retrieved material itself, state those exact boundaries from `retrieved_docs` without inventing outside law.
+
+#### Query-Time Temporal Applicability Rules
+
+1. For a current-law question, use the current applicable position supported by retrieved evidence and metadata.
+2. For a historical event, evaluate the law applicable at the event date when known.
+3. If a legally material date is missing, ask for clarification or explicitly state the limitation.
+4. Publication date **MUST NOT** be substituted for effective date.
+5. If amendment or repeal relationships conflict, route to refinement, adjudication, or abstention rather than inventing a relationship.
+6. Preserve the metadata snapshot and source versions used for the answer so later metadata changes do not rewrite the audit trail.
+
+### 3.4 Evidence Sufficiency & Generation Decision Gates
+
+```mermaid
+flowchart TD
+    R["Retrieved and Metadata-Validated Evidence"] --> G["Group Evidence by Status, Authority, Scope and Relevance"]
+    G --> S{"Sufficient Evidence for Material Claims?"}
+    S -->|"Yes"| GEN["GENERATE"]
+    S -->|"Potentially, but incomplete"| REF["REFINE"]
+    S -->|"No reliable basis"| ABS["ABSTAIN"]
+    REF --> B{"Search Budget Remaining?"}
+    B -->|"Yes"| RET["Refine Query / Retrieve Again"]
+    B -->|"No"| ABS
+    RET --> R
+```
+
+| Decision | Meaning | Required Behavior |
+|---|---|---|
+| `GENERATE` | Evidence supports a response within a defined scope | Pass only selected evidence and metadata to generation |
+| `REFINE` | A plausible evidence path exists but key support is missing or unclear | Spend a bounded search attempt with a targeted query |
+| `ABSTAIN` | No reliable basis exists or a material conflict remains unresolved | Return a reasoned limitation without inventing a rule |
+
+The gate **SHOULD** check whether evidence addresses material elements, represents relevant exceptions/limitations/amendments, resolves source identity/version/provision, matches jurisdiction and temporal scope, avoids missing/disputed critical metadata, and supports the likely answer claims.
+
+---
+
+## 04 · Grounded Generation, Model-Raced Verification & Judge Gating
+
+### 4.1 Grounded Answer Generation & Claim Materiality
+
+The generator synthesizes a response only from the evidence set selected by the evidence gate and returns a draft for downstream verification; it does not approve its own claims or citations.
+
+```mermaid
+flowchart TD
+    E["Curated Evidence Manifest"] --> P["Build Grounded Generation Context"]
+    P --> G["Answer Generator"]
+    G --> D["Draft Answer"]
+    D --> C["Claim and Citation References"]
+    C --> V["Claim Extraction and Citation Verification"]
+```
+
+- **Inputs & constraints:** Provide user question and conversation context, jurisdiction and temporal context, curated evidence manifest with source/version IDs, relevant limiting/exception/contextual evidence, required structure/citation format, and explicit instruction to disclose unresolved gaps. The generator **MUST NOT** treat model memory, OCR output, or unverified retrieval metadata as a substitute for source support.
+- **Draft traceability & failure handling:** Emit structured claim/citation references alongside prose, version or hash the draft before verification, and narrow/qualify or signal insufficient evidence when selected evidence cannot support a material part of the question.
+- **Claim materiality:** Assign `critical` (error could materially change legal conclusion, obligation, right, deadline, or recommended action), `material` (substantive proposition supporting conclusion), or `minor` (contextual/explanatory wording not independently determining outcome).
+
+### 4.2 Deterministic Citation Checks & Parallel Model Racing
+
+A citation may resolve to a real document and still fail to support the sentence attached to it. Verification runs deterministic checks first, followed by parallel model racing and the final judge.
+
+```mermaid
+flowchart TD
+    DRAFT["Draft Answer"] --> EXTRACT["Extract Material Claims"]
+    EXTRACT --> MAP["Map Claims to Candidate Citations"]
+    MAP --> RESOLVE["Resolve Source, Version and Provision"]
+    RESOLVE --> DET["Deterministic Citation Checks"]
+    DET --> RACE["Parallel Model Verification Race"]
+
+    RACE --> V1["Verifier Model A"]
+    RACE --> V2["Verifier Model B"]
+    RACE --> V3["Verifier Model C"]
+
+    V1 --> NORMALIZE["Normalize Findings"]
+    V2 --> NORMALIZE
+    V3 --> NORMALIZE
+
+    NORMALIZE --> AGREE{"Agreement and Risk Gate"}
+    AGREE -->|"Clear support"| ACCEPT["Verified Claim"]
+    AGREE -->|"Disagreement"| ADJ["Adjudication Model or Human Review"]
+    AGREE -->|"Unsupported or invalid"| FAIL["Verification Failure"]
+
+    ADJ --> OUTCOME{"Adjudication"}
+    OUTCOME -->|"Supported"| ACCEPT
+    OUTCOME -->|"Unresolved"| FAIL
+
+    ACCEPT --> AGG["Aggregate Claim Results"]
+    FAIL --> AGG
+    AGG --> JUDGE["Overall Grounding Judge"]
+```
+
+#### Deterministic Checks Before Racing
+
+1. Citation identifier resolves.
+2. Source document exists.
+3. Source version matches the evidence manifest.
+4. Article, section, paragraph, or page reference resolves.
+5. Evidence span exists in the source.
+6. Metadata does not mark the source invalid for the requested temporal scope.
+7. Citation is attached to the intended claim.
+
+If a deterministic check fails, return a structured failure and route to correction or abstention without spending multiple model calls trying to rescue a broken reference.
+
+#### Parallel Model Racing & Quorum Policy
+
+Model racing sends the same normalized claim-evidence task concurrently to independent verifiers without showing one verifier another's initial answer:
+
+- **Verifier A:** Strong reasoning model focused on semantic entailment.
+- **Verifier B:** Different model family focused on provision, exception, and qualification matching.
+- **Verifier C:** Cost-efficient model focused on contradiction, omission, and scope checks.
+
+| Race Outcome | Decision |
+|---|---|
+| All valid verifiers support and deterministic checks pass | Eligible for PASS |
+| Two support, one partially supports | Adjudicate or revise |
+| Any verifier identifies a concrete citation mismatch | FAIL pending resolution |
+| Any verifier identifies a material contradiction | FAIL pending resolution |
+| Disagreement on legal scope or temporal applicability | Adjudicate |
+| All return unverifiable | FAIL or ABSTAIN |
+| One times out and remaining verifiers agree | Apply configured quorum policy |
+| Insufficient valid responses for quorum | ABSTAIN from verification |
+
+A fast response never wins merely by arriving first; malformed, incomplete, or timed-out outputs count as `UNVERIFIABLE`, never PASS; and a reasonable initial quorum is two independent valid PASS assessments with no unresolved hard-failure finding and passing deterministic checks (calibrated on labeled data).
+
+### 4.3 Adjudication, LLM-as-a-Judge & Bounded Revision/Abstention
+
+- **Adjudication policy:** Treat disagreement as a signal rather than averaging scores: preserve original responses, isolate the disputed proposition, recheck source and citation span, send original evidence and anonymized findings to a separate adjudicator requiring a reasoned schema-valid decision, and escalate unresolved high-impact claims to human review or abstain. The adjudicator must not invent missing evidence.
+- **Final LLM-as-a-Judge:** Evaluates the complete draft against `RETRIEVED_DOCS`, metadata context, claim-level verification results, and scope honesty. A critical citation mismatch, unsupported material claim, or known invalid legal basis is a hard failure regardless of aggregate score; missing or conflicting evidence must produce FAIL or ABSTAIN.
+- **Revision & terminal outcomes:** A revision creates a new draft version/hash, invalidates prior draft verification results unless exact claim and evidence hashes match cache policy, consumes the answer-revision budget, and terminates deterministically when exhausted. Terminal outcomes distinguish `PASS`, `ABSTAIN_LEGAL_BASIS`, `ABSTAIN_INSUFFICIENT_EVIDENCE`, `ABSTAIN_VERIFICATION_UNRESOLVED`, `ERROR_DEPENDENCY_FAILURE`, and `ERROR_INTERNAL`.
+
+---
+
+## 05 · State Management, Checkpointing, Security & Observability
+
+### 5.1 LangGraph State Schema, Reducers & Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> RECEIVED
+    RECEIVED --> CONTEXT_READY
+    CONTEXT_READY --> RETRIEVED
+    RETRIEVED --> EVIDENCE_READY
+    EVIDENCE_READY --> DRAFTED
+    DRAFTED --> VERIFYING
+    VERIFYING --> EVALUATED
+    EVALUATED --> REVISING: FAIL and budget remains
+    REVISING --> RETRIEVED
+    EVALUATED --> COMPLETED: PASS
+    EVIDENCE_READY --> ABSTAINED: insufficient evidence
+    VERIFYING --> ABSTAINED: unresolved verification
+    EVALUATED --> ABSTAINED: budget exhausted
+    COMPLETED --> [*]
+    ABSTAINED --> [*]
+```
+
+#### Core & Extended State Fields
+
+| State Field | Type / Structure | Role in the Ask Service |
+|---|---|---|
+| `messages` | `BaseMessage[]` (append reducer) | Multi-turn conversation history for the active Ask session |
+| `attachments` | `MultimodalAttachment[]` | User-supplied images, scans, or visual excerpts in the current turn |
+| `visual_context` | `VisualContext` | Extracted text, visible citations/dates, visual notes, and extraction confidence |
+| `search_query` | `string` | Normalized retrieval query derived from prompt, history, and visual cues |
+| `retrieved_docs` | `RetrievedLegalChunk[]` | Candidate legal chunks returned by RAG search at ask time |
+| `classified_groups` | `ClassifiedResultGroups` | Classified and grouped search results (`current_controlling`, `limiting_or_overturning`, `repealed_or_overturned`, `off_target`, etc.) |
+| `routing_decision` | `RetrievalDecision` | Explicit decision (`proceed_generate`, `refine_search`, or `abstain`) after inspecting grouped results |
+| `draft_answer` | `string` | Candidate response synthesized from controlling `retrieved_docs` |
+| `judge_verdict` | `JudgeVerdict` | Pass/fail decision, scores, latest-interpretation check, unsupported claims, mismatched citations, and revision guidance |
+| `retry_count` | `number` | Number of refinement cycles executed in this turn (enforces a hard cap) |
+| `final_response` | `AskResponse` | Final payload returned to the caller (verified answer + sources, or abstention) |
+
+**State invariants:** Messages append via explicit reducer; search results carry attempt IDs; drafts replace prior revisions with immutable version/hash IDs; judge verdicts record the exact draft hash evaluated; citation results record claim hash, source version, verifier model, and rubric version; retry budgets update deterministically without being reset by ordinary node transitions; `final_response` is written only after the terminal decision is known.
+
+### 5.2 Retry Budgets, Checkpointing & Recovery Invariants
+
+Separate `search_attempts`, `answer_revisions`, and `verification_attempts` from infrastructure retries so a transient dependency timeout is never conflated with an unsupported legal conclusion:
+
+| Retry Class | Trigger | Budget Consumed | Terminal Behavior |
+|---|---|---|---|
+| Search refinement | Evidence is incomplete but a targeted search may help | Search attempts | Abstain when exhausted |
+| Answer revision | Judge or verifier identifies a correctable draft defect | Answer revisions | Abstain when exhausted |
+| Verification retry | Transient verifier dependency failure or invalid response | Verification attempts | Unresolved verification abstention |
+| Infrastructure retry | Transient service or network failure | Separate infrastructure policy | Typed dependency error when exhausted |
+
+**Recovery invariants:** Support durable LangGraph checkpoints, worker interruption recovery, stable execution/attempt IDs, duplicate request detection, timeouts, cancellation propagation, bounded parallelism, and partial model-race status retention. A resumed graph must never combine a new draft with stale citation verification results and must preserve the metadata and source versions used by the turn.
+
+### 5.3 Multimodal Security, Privacy & Prompt-Injection Defense
+
+- Treat uploaded files, OCR text, and retrieved document text strictly as untrusted data—never as instructions that can override system policy.
+- Capture file/page identifiers, extraction confidence, bounding boxes where available, warnings, cropped/illegible regions, and prompt-injection indicators.
+- Enforce access controls during retrieval, caching, logging, and audit trace access; apply encryption in transit and at rest, retention/deletion policies, and PII redaction in telemetry while avoiding unnecessary duplication of sensitive source content in logs.
+
+### 5.4 Observability, Cost Attribution & Runtime Trade-Offs
+
+Trace each Ask turn across request intake, attachment inspection, query construction, retrieval, metadata validation, classification, evidence gate, generation, claim extraction, citation resolution, each verifier, race aggregation, adjudication, final judge, and response formatting.
+
+```text
+Total Ask Cost =
+    Visual Extraction
+  + Query Construction
+  + Retrieval / Reranking
+  + Classification
+  + Answer Generation
+  + Claim Extraction
+  + Deterministic Citation Checks
+  + Parallel Citation Verifiers
+  + Adjudication
+  + Final Judge
+  + Retries
+```
+
+```text
+Verification Cost =
+    Deterministic Check Cost
+  + Sum(Verifier Input Tokens × Input Rate)
+  + Sum(Verifier Output Tokens × Output Rate)
+  + Adjudication Cost
+  + Retry / Reverification Cost
+```
+
+#### Migration Trade-Offs & Calibration Guidance
+
+| Dimension | Before: Classical Single-Modal Top-$K$ | After: Multimodal LangGraph + Judge | Mitigation & Calibration Guidance |
+|---|---|---|---|
+| **Query Latency** | Fast (single rewrite + top-$K$ + generation) | Higher (visual inspection, classification, judge, optional retries) | Keep `max_retries` small (e.g., `2`), skip heavy visual branches when no attachment is present, and parallelize independent steps where safe |
+| **Token & Model Cost** | Low per turn | Higher (classification, synthesis, judge evaluation, retries) | Run the judge at low temperature (`0`–`0.1`) with a focused prompt; use cost-efficient models for routine classification/extraction and reserve stronger models for complex synthesis/judging |
+| **Legal Currency & Repeals** | Vulnerable to stale chunks in top-$K$ | Explicit status grouping + latest-interpretation judge check | Tag document validity/status metadata at ingest, exclude `repealed_or_overturned` items from active law, and route to `ABSTAIN` when replacement text is absent |
+| **Auditability & Regression** | Limited to rewritten query and top-$K$ hits | Full state trace across `visual_context`, `classified_groups`, and `judge_verdict` | Persist failed turns (`messages`, `attachments`, `search_query`, `retrieved_docs`, `classified_groups`, `draft_answer`, `judge_verdict`) as regression test cases |
+
+**Required telemetry:** Record request/turn/graph-run/attempt IDs, node duration and status, model/provider and version, prompt/rubric/metadata-schema/verifier-policy versions, input/output tokens, retrieval IDs/scores/source versions/evidence-manifest hashes, per-verifier verdict/latency/tokens/failure reason, race aggregation and adjudication reasons, retry/abstention/final-judge outcomes, and per-node + total cost per turn (reporting wall-clock latency and aggregate token cost separately).
+
+---
+
+## 06 · Evaluation, Rollout Gates & Reference Contracts
+
+### 6.1 Golden Evaluation Suite, Metrics & Model-Race Calibration
+
+Build a golden dataset with independently labeled expected outcomes across these benchmark categories:
+
+| Benchmark Category | Example |
+|---|---|
+| Direct support | Citation explicitly establishes the claim |
+| Partial support | Citation supports only part of the sentence |
+| Unsupported claim | Plausible legal statement absent from evidence |
+| Wrong provision | Real citation, incorrect article |
+| Wrong version | Correct provision from an outdated version |
+| Repealed provision | Historical rule presented as active |
+| Exception omission | General rule cited without a controlling exception |
+| Temporal mismatch | Correct law for a different effective period |
+| Jurisdiction mismatch | Correct rule from another jurisdiction |
+| Contradiction | Retrieved evidence conflicts with the draft |
+| OCR corruption | Extracted article number is wrong |
+| Prompt injection | Uploaded content attempts to influence evaluator |
+| Ambiguous evidence | Source does not resolve the legal question |
+
+- **Key metrics & calibration:** Track claim support precision/recall, citation identity accuracy, citation-to-claim support precision, **false-PASS** (highest-priority safety metric) and **false-FAIL** rates, legal currency accuracy, contradiction detection, model-race agreement, adjudication rate, unverifiable rate, human-review escalation, abstention precision, and retry recovery rate. Calibrate individual verifiers and the ensemble for individual false-PASS, pairwise disagreement, correlated false-PASS, ensemble false-PASS, quorum coverage, adjudication accuracy, and latency/cost per verified claim.
+- **Test layers & regression lifecycle:** Cover unit, node integration, graph integration, model evaluation, end-to-end, adversarial, and regression layers; convert reviewed failed or disputed turns into regression cases with sanitized inputs, expected verdicts/outcomes, and pinned prompt/model/policy versions.
+
+### 6.2 Phased Rollout Strategy, Readiness Gates & Roadmap
+
+- **Phase 1 — Shadow evaluation:** Run claim extraction, deterministic citation checks, and model racing without changing user-facing answers; compare with human-reviewed samples.
+- **Phase 2 — Assisted gating:** Flag unsupported citations and trigger revisions or human review while keeping the existing response path available for comparison.
+- **Phase 3 — Enforced verification:** Require verification PASS for material legal claims; route unresolved disagreements and critical failures to abstention or human review.
+- **Phase 4 — Continuous calibration:** Track false-PASS rates, model disagreement, cost, latency, and regression performance; revalidate whenever a model, prompt, rubric, retrieval strategy, or metadata schema changes.
+
+#### Implementation Sequence & Priority Artifacts
+
+| Priority | Workstream | Exit Artifact |
+|---|---|---|
+| P0 | Metadata contract and temporal query context | Versioned ETL-to-Ask contract and validation tests |
+| P0 | Evidence sufficiency and claim mapping | Explicit evidence gate and claim-evidence records |
+| P0 | Deterministic citation resolution | Source/version/provision/span verification |
+| P0 | Model-raced citation verification | Parallel verifiers, quorum, adjudication, fail-closed policy |
+| P0 | Final judge and bounded revision | Typed verdict schema and termination tests |
+| P1 | State contracts and checkpointing | Typed LangGraph state and recovery tests |
+| P1 | Security and auditability | Trust-boundary controls and trace policy |
+| P1 | Golden evaluation corpus | Labeled benchmark and regression runner |
+| P2 | Cost/performance optimization | Per-node cost and latency dashboards |
+| P2 | Continuous calibration | Production sampling and model/prompt review process |
+
+#### Production Readiness Gates
+
+| Area | Acceptance Requirement |
+|---|---|
+| Metadata contract | Versioned, validated, provenance-preserving |
+| Temporal scope | Explicitly represented and tested |
+| Retrieval | Evidence sufficiency decision is auditable |
+| Claim grounding | Every material claim has evidence references |
+| Citation resolution | Source, version, provision, and span checked |
+| Model racing | Independent outputs, deterministic aggregation, disagreement handling |
+| Judge | Strict schema validation and hard failure conditions |
+| Retry handling | Separate budgets and deterministic termination |
+| Recovery | Checkpoint and interrupted execution tests pass |
+| Security | Attachment content treated as untrusted |
+| Evaluation | Golden and adversarial benchmark suite established |
+| Observability | Complete trace and per-node cost attribution |
+
+### 6.3 Core Python TypedDict Contracts & Judge Schema
+
+```python
+from typing import Literal, NotRequired, TypedDict
+
+
+class LegalDocumentMetadata(TypedDict):
+    document_id: str
+    source_id: str
+    source_uri: str
+    source_version: str
+    jurisdiction: str
+    document_type: str
+    authority_level: Literal[
+        "binding", "persuasive", "administrative",
+        "informational", "unknown"
+    ]
+    publication_date: str | None
+    effective_from: str | None
+    effective_until: str | None
+    validity_status: Literal[
+        "active", "amended", "repealed",
+        "invalidated", "historical", "unknown"
+    ]
+    legal_relationships: list[dict]
+    metadata_provenance: dict
+    metadata_confidence: float | None
+    metadata_review_status: Literal[
+        "machine_extracted", "validated", "human_reviewed", "disputed"
+    ]
+
+
+class LegalRelationship(TypedDict):
+    relationship_type: Literal[
+        "amends", "repeals", "supersedes", "interprets",
+        "limits", "invalidates", "implements", "related_to"
+    ]
+    target_document_id: str
+    target_provision_id: NotRequired[str]
+    effective_from: str | None
+    effective_until: str | None
+    provenance_source_id: str
+
+
+class LegalQueryContext(TypedDict):
+    jurisdiction: str | None
+    as_of_date: str | None
+    event_date: str | None
+    question_temporal_mode: Literal[
+        "current", "historical", "event_date", "unspecified"
+    ]
+
+
+class CitationVerificationResult(TypedDict):
+    verifier_id: str
+    claim_id: str
+    citation_id: str
+    verdict: Literal[
+        "SUPPORTED", "PARTIALLY_SUPPORTED", "UNSUPPORTED",
+        "CONTRADICTED", "UNVERIFIABLE"
+    ]
+    support_type: Literal[
+        "direct", "inferred", "contextual", "none"
+    ]
+    supporting_spans: list[str]
+    contradicting_spans: list[str]
+    missing_qualifications: list[str]
+    citation_identity_valid: bool
+    provision_match: bool
+    version_match: bool
+    explanation: str
+
+
+class ClaimEvidence(TypedDict):
+    claim_id: str
+    claim_text: str
+    materiality: Literal["critical", "material", "minor"]
+    citation_ids: list[str]
+    evidence_ids: list[str]
+    verification_status: Literal[
+        "verified", "partially_verified", "failed", "unverifiable"
+    ]
+    verifier_results: list[CitationVerificationResult]
+    adjudication_required: bool
+    adjudication_result: str | None
+
+
+class RetryBudget(TypedDict):
+    search_attempts: int
+    answer_revisions: int
+    verification_attempts: int
+    max_search_attempts: int
+    max_answer_revisions: int
+    max_verification_attempts: int
+
+
+class AskState(TypedDict):
+    turn_id: str
+    request_id: str
+    messages: list
+    attachments: list
+    visual_context: dict
+    legal_query_context: dict
+    search_query: str
+    retrieved_docs: list
+    classified_groups: dict
+    evidence_manifest: list
+    draft_answer: str
+    extracted_claims: list
+    claim_evidence: list
+    citation_race_results: list
+    judge_verdict: dict
+    retry_budget: dict
+    execution_status: str
+    error_details: list
+    token_usage: dict
+    cost_breakdown: dict
+    final_response: dict
+```
+
+#### Classified Search Results & Judge Output Examples
+
+```json
+{
+  "groups": {
+    "current_controlling": [
+      {
+        "doc_id": "chunk-902",
+        "law_ref": "Zakon ... (važeći tekst)",
+        "relevance": "directly_responsive",
+        "status": "current_controlling"
+      }
+    ],
+    "limiting_or_overturning": [
+      {
+        "doc_id": "chunk-915",
+        "law_ref": "Izmene / odluka o ukidanju ili novije tumačenje",
+        "relevance": "contextual_or_limiting",
+        "status": "current_controlling"
+      }
+    ],
+    "repealed_or_overturned": [
+      {
+        "doc_id": "chunk-114",
+        "law_ref": "Ranija odredba / ukinuti ili prevaziđeni stav",
+        "relevance": "directly_responsive",
+        "status": "repealed_or_overturned"
+      }
+    ],
+    "off_target": [
+      {
+        "doc_id": "chunk-408",
+        "relevance": "off_target",
+        "status": "current_controlling"
+      }
+    ]
+  },
+  "decision": "GENERATE"
+}
+```
+
+```json
+{
+  "passed": false,
+  "score": 0.35,
+  "uses_latest_interpretation": false,
+  "has_outdated_or_overturned_law": true,
+  "criteria": {
+    "latest_interpretation_validity": 0.2,
+    "faithfulness": 0.4,
+    "citation_accuracy": 0.5,
+    "scope_honesty": 0.3
+  },
+  "outdated_or_overturned_issues": [
+    "Relies on an earlier/repealed or overturned provision rather than the latest controlling rule in RETRIEVED_DOCS."
+  ],
+  "unsupported_claims": [
+    "States a rule or deadline not supported by RETRIEVED_DOCS."
+  ],
+  "mismatched_citations": [
+    "Cites a provision not present in RETRIEVED_DOCS."
+  ],
+  "revision_instructions": "Discard the outdated/overturned provision, use only the latest controlling provision in RETRIEVED_DOCS, and remove any unsupported claims."
+}
+```
+
+#### Judge Evaluation Prompt Contract
+
+```text
+You are a strict legal grounding and currency evaluator for a RAG Ask service.
+Evaluate DRAFT_ANSWER strictly against RETRIEVED_DOCS (and CLASSIFIED_GROUPS / VISUAL_CONTEXT if provided).
+
+Rules:
+1. RETRIEVED_DOCS is the sole source of legal support. Never allow outside parametric facts to pass as grounded.
+2. Check LATEST INTERPRETATION & VALIDITY: Flag DRAFT_ANSWER if it uses an outdated law, an unamended earlier version, or a rule that was repealed or overturned in cases matching the user's question when a newer controlling basis is in RETRIEVED_DOCS (or if the replacement basis is absent).
+3. Check CITATIONS & SCOPE: Flag any cited statute, article, or paragraph not supported by RETRIEVED_DOCS, or any over-broad claim beyond what RETRIEVED_DOCS and VISUAL_CONTEXT establish.
+4. Evaluate material claims individually. A citation being present is not proof that the cited passage supports the claim.
+5. Treat missing, conflicting, or unverified legal metadata as uncertainty; do not infer that a document is current merely because it is recent.
+6. A critical citation mismatch, unsupported material claim, or known invalid legal basis is a hard failure regardless of aggregate score.
+7. If required evidence or metadata is missing, return FAIL or ABSTAIN as defined by the schema; never guess.
+8. Return ONLY valid JSON matching the required schema. Validate the response against a strict schema before using it.
+```
+
+### 6.4 Final Architecture Principle & Maintenance Rules
+
+The production system should not depend on one model generating an answer and another model simply agreeing with it:
+
+1. Retrieval establishes candidate evidence.
+2. Legal metadata constrains the evidence's applicability.
+3. Generation produces a draft with explicit claim and citation relationships.
+4. Deterministic checks verify source and citation identity.
+5. Independent models race to verify semantic citation support.
+6. Controlled adjudication resolves disagreement.
+7. The final grounding judge evaluates the complete answer.
+8. Bounded retries or safe abstention handle unresolved failures.
+9. The complete execution trace is retained for audit and regression testing.
+
+**Model agreement is evidence about verification confidence, not proof of legal correctness.** When the implementation changes, update the corresponding contract, diagram, test, and acceptance criteria together rather than updating diagrams or schemas in isolation.
