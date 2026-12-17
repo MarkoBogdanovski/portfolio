@@ -28,6 +28,7 @@ export default async function Page() {
     new Date(a.metadata.publishedAt) > new Date(b.metadata.publishedAt) ? -1 : 1
   );
 
+  const featuredCaseStudies = caseStudies.slice(0, 2);
   const projects = DATA.projects;
 
   return (
@@ -148,7 +149,7 @@ export default async function Page() {
               </Link>
             </div>
           </div>
-          <CaseStudiesBand caseStudies={caseStudies} />
+          <CaseStudiesBand caseStudies={featuredCaseStudies} />
         </SectionReveal>
       </section>
 

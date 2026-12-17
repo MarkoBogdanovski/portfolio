@@ -1,0 +1,666 @@
+---
+title: "The Complete Field Guide to LLM Evaluation: 25 Essential Concepts for Production Engineering"
+description: "A practical engineering guide covering 25 core concepts—from golden datasets, RAG faithfulness, and agent trajectories to statistical rigor and CI gates—for evaluating production LLM systems."
+date: "2026-12-17"
+tags: ["LLM Evaluation", "RAG", "AI Agents", "Production ML", "System Design", "Python"]
+---
+
+# The Complete Field Guide to LLM Evaluation: 25 Essential Concepts for Production Engineering
+
+Shipping an LLM application without systematic evaluation leaves quality, reliability, and cost up to guesswork. Production teams need to know not just what each evaluation technique means, but **when to use it, how to implement it, what can go wrong, and how to interpret the results** across real-world workflows.
+
+This guide walks through all 25 core evaluation concepts organized into a structured chapter format matching your engineering post style.
+
+---
+
+## Table of Contents
+
+- [Chapter 1: Golden Datasets & Evaluation Foundations](#chapter-1-golden-datasets--evaluation-foundations)
+- [Chapter 2: Lexical, Semantic & LLM-as-a-Judge Scoring](#chapter-2-lexical-semantic--llm-as-a-judge-scoring)
+- [Chapter 3: Rubrics, Pairwise Comparisons & Human Agreement](#chapter-3-rubrics-pairwise-comparisons--human-agreement)
+- [Chapter 4: RAG Retrieval, Faithfulness & Answer Relevance](#chapter-4-rag-retrieval-faithfulness--answer-relevance)
+- [Chapter 5: Tool Calls, Agent Trajectories & Structured Outputs](#chapter-5-tool-calls-agent-trajectories--structured-outputs)
+- [Chapter 6: Regression Testing, Online Evals & Trace Sampling](#chapter-6-regression-testing-online-evals--trace-sampling)
+- [Chapter 7: Statistical Rigor, Safety & Cost/Latency Trade-Offs](#chapter-7-statistical-rigor-safety--costlatency-trade-offs)
+- [Chapter 8: CI Gates & Layered Architecture](#chapter-8-ci-gates--layered-architecture)
+- [Chapter 9: Production Platform & Key Takeaways](#chapter-9-production-platform--key-takeaways)
+
+---
+
+## Chapter 1: Golden Datasets & Evaluation Foundations
+
+### 1. Golden datasets
+
+A golden dataset is a curated collection of inputs and trusted expected outputs used to measure LLM performance across key product scenarios.
+
+Representative test cases in a golden dataset might look like this:
+
+| Input | Expected behavior |
+| --- | --- |
+| Summarize a long report or record | Include the key findings without omitting critical caveats |
+| Identify a policy, rule, or reference | Cite the exact source or identifier |
+| Answer a question from provided context | Rely on evidence present in the supplied documents |
+| Ask something absent from the context | Explicitly acknowledge missing information rather than guessing |
+
+A strong golden dataset should include:
+
+- Normal use cases.
+- Edge cases.
+- Ambiguous questions.
+- Adversarial inputs.
+- Unanswerable questions.
+- Different document types and lengths.
+
+> **Important:** Golden datasets are not simply collections of good examples. They are versioned evaluation assets with documented expected behavior.
+
+### 2. Reference-based vs. reference-free evaluations
+
+There are two fundamental evaluation approaches used across LLM systems.
+
+| Type | How it works | Example |
+| --- | --- | --- |
+| Reference-based | Compares output against a known correct answer | Expected answer vs. generated answer |
+| Reference-free | Evaluates output without requiring a predefined answer | Is the answer grounded in the supplied documents? |
+
+Reference-based evaluation works particularly well for:
+
+- Classification.
+- Extraction.
+- Mathematical answers.
+- Structured outputs.
+- Known factual questions.
+
+Reference-free evaluation is useful for:
+
+- Open-ended generation.
+- Summarization.
+- Reasoning quality.
+- Groundedness.
+- Helpfulness.
+
+In practice, production evaluation systems should use both.
+
+---
+
+## Chapter 2: Lexical, Semantic & LLM-as-a-Judge Scoring
+
+### 3. Exact match and string metrics
+
+These are traditional deterministic evaluation metrics.
+
+Common metrics include:
+
+- **Exact Match (EM):** Does the prediction exactly equal the expected answer?
+- **Precision:** What proportion of predicted items are correct?
+- **Recall:** What proportion of expected items were retrieved?
+- **F1:** Harmonic mean of precision and recall.
+- **BLEU:** Measures n-gram overlap, originally developed for machine translation.
+- **ROUGE:** Measures textual overlap, frequently used for summarization.
+
+Example:
+
+- **Expected:** `Belgrade`
+- **Generated:** `The answer is Belgrade.`
+- **Exact Match:** `0`
+
+Despite being semantically correct, the answer fails exact string comparison.
+
+**When to use:** Extraction, classification, normalized answers, and structured data. Avoid using exact match as the primary metric for open-ended LLM answers.
+
+### 4. Semantic similarity scoring
+
+Semantic similarity measures whether two pieces of text communicate similar meanings, even if their wording differs. Typically, this uses embedding models to convert texts into numerical vectors and compare their distance.
+
+**Example flow:**
+
+1. **Expected answer:** `"The contract expires after 12 months."`
+2. **Generated answer:** `"The agreement has a one-year duration."`
+3. **Embedding model:** Converts both texts into dense vectors $A$ and $B$.
+4. **Result:** High cosine similarity (illustrative result, not an actual measured score).
+
+A common metric is cosine similarity:
+
+$$
+\text{Similarity}(A, B) = \frac{A \cdot B}{\|A\| \|B\|}
+$$
+
+However, semantic similarity does not guarantee factual correctness. For example:
+
+- `"The outcome was approved."`
+- `"The outcome was rejected."`
+
+These sentences share high lexical and topical similarity while expressing opposite conclusions.
+
+### 5. LLM-as-a-judge
+
+LLM-as-a-judge uses one language model to evaluate another model's output.
+
+For example:
+
+1. A primary model generates an answer.
+2. A judge model evaluates the answer against a structured prompt.
+3. The evaluator assigns scores for correctness, relevance, completeness, and groundedness.
+
+Example rubric:
+
+| Criterion | Score |
+| --- | --- |
+| Factual correctness | 1–5 |
+| Relevance | 1–5 |
+| Completeness | 1–5 |
+| Citation accuracy | 1–5 |
+| Groundedness | 1–5 |
+
+The judge can also provide explanations and identify specific errors.
+
+**Advantages:**
+
+- Scales to thousands of examples.
+- Supports subjective quality assessment.
+- Reduces manual annotation costs.
+
+**Disadvantages:**
+
+- Judge models can hallucinate.
+- They can favor certain writing styles.
+- Their scores can be inconsistent.
+- They may share weaknesses with the evaluated model.
+
+> **Note:** The judge itself must be evaluated and calibrated against human judgments.
+
+---
+
+## Chapter 3: Rubrics, Pairwise Comparisons & Human Agreement
+
+### 6. Judge bias
+
+LLM judges are not neutral by default. Three particularly important biases to watch for are:
+
+- **Position bias:** When comparing two answers, the judge may prefer whichever answer appears first.
+- **Length bias:** Longer answers can appear more comprehensive, even when they contain unnecessary or incorrect information.
+- **Self-preference bias:** A model may favor outputs generated by itself or models from the same family.
+
+**Mitigations:**
+
+1. Randomize answer ordering.
+2. Run comparisons with reversed ordering (position-swap consistency testing).
+3. Use multiple independent judges.
+4. Require step-by-step evidence before assigning a score.
+5. Use blind evaluation without exposing model identity.
+6. Compare judge decisions against human annotations.
+
+### 7. Rubric design for graders
+
+A rubric defines exactly what the evaluator should measure.
+
+- **Bad rubric:** `"Is this a good answer?"`
+- **Good rubric:** `"Does the answer correctly identify the applicable rule or provision, accurately represent its meaning, and provide a citation supporting the claim?"`
+
+A useful rubric contains:
+
+| Element | Purpose |
+| --- | --- |
+| Criterion | What is being evaluated |
+| Definition | What the criterion means |
+| Scoring scale | How scores are assigned |
+| Positive examples | What good performance looks like |
+| Negative examples | What constitutes failure |
+| Critical failures | Conditions that automatically fail |
+
+Example scoring scale:
+
+- **5:** Fully correct and supported.
+- **4:** Correct with minor omissions.
+- **3:** Partially correct.
+- **2:** Significant factual or reasoning problems.
+- **1:** Mostly incorrect.
+- **0:** Fabricated or unsupported answer.
+
+Rubrics should be specific enough that two independent evaluators can reasonably agree.
+
+### 8. Pairwise comparison evaluations
+
+Instead of asking whether an answer is good in isolation, compare two model outputs side by side on the same input, context, and evaluation criteria.
+
+The judge chooses one of three outcomes:
+
+- **Model A** is better.
+- **Model B** is better.
+- **Tie.**
+
+Pairwise evaluation is particularly useful for comparing model versions, prompts, and RAG configurations. You can aggregate results using a win rate:
+
+$$
+\text{Win Rate} = \frac{\text{Wins} + 0.5 \times \text{Ties}}{\text{Total Comparisons}}
+$$
+
+Relative comparison is often more reliable and consistent than asking a judge to assign absolute quality scores.
+
+### 9. Human labels and inter-annotator agreement
+
+Human evaluation provides the ground-truth reference point for validating automated evaluation.
+
+For example, multiple domain reviewers independently assess whether a generated answer is supported by its sources. You then measure agreement between annotators.
+
+Common metrics:
+
+- **Cohen's Kappa:** Agreement between two annotators, adjusted for chance.
+- **Fleiss' Kappa:** Agreement among multiple annotators.
+- **Krippendorff's Alpha:** Supports different measurement scales and missing annotations.
+
+A simplified interpretation of Cohen's Kappa:
+
+| Kappa | Interpretation |
+| --- | --- |
+| Below 0 | Worse than chance agreement |
+| 0.00–0.20 | Slight |
+| 0.21–0.40 | Fair |
+| 0.41–0.60 | Moderate |
+| 0.61–0.80 | Substantial |
+| 0.81–1.00 | Near-perfect |
+
+Low agreement can indicate ambiguous instructions, subjective criteria, or genuinely difficult examples. Human disagreement should be investigated rather than automatically treated as annotator error.
+
+---
+
+## Chapter 4: RAG Retrieval, Faithfulness & Answer Relevance
+
+### 10. Faithfulness and groundedness
+
+These metrics are critical for Retrieval-Augmented Generation (RAG):
+
+- **Faithfulness:** Does the answer's content follow strictly from the supplied evidence?
+- **Groundedness:** Are the answer's claims supported by the available source material?
+
+**Example:**
+
+- **Retrieved document:** `"The agreement expires on December 31, 2026."`
+- **Generated answer:** `"The agreement expires on December 31, 2026, and automatically renews for another year."`
+
+The expiration date is supported, while the automatic renewal claim is an ungrounded hallucination.
+
+**Evaluation workflow:**
+
+1. Split the answer into atomic factual claims.
+2. Identify supporting evidence for each claim in the retrieved context.
+3. Evaluate whether the evidence entails the claim.
+4. Calculate the proportion of supported claims:
+
+$$
+\text{Faithfulness} = \frac{\text{Supported claims}}{\text{Total claims}}
+$$
+
+Document your exact formula clearly, as different evaluation frameworks use slightly different definitions.
+
+### 11. Retrieval metrics: Recall@K and MRR
+
+These metrics evaluate the retrieval component of a RAG pipeline independently from generation.
+
+#### Recall@K
+
+Measures whether relevant documents appear within the top $K$ retrieved results:
+
+$$
+\text{Recall}@K = \frac{\text{Relevant documents retrieved in top } K}{\text{Total relevant documents}}
+$$
+
+For example, if there are 10 relevant documents and the retrieval system finds 8 in its top 5 results, $\text{Recall}@5 = 0.8$.
+
+#### Mean Reciprocal Rank (MRR)
+
+Measures how high the first relevant result appears across $N$ queries:
+
+$$
+\text{MRR} = \frac{1}{N} \sum_{i=1}^{N} \frac{1}{\text{rank}_i}
+$$
+
+If the first relevant document appears at rank 2, its reciprocal rank is $\text{RR} = \frac{1}{2} = 0.5$. Higher MRR means relevant results appear earlier.
+
+Other useful ranking metrics include **Precision@K**, **NDCG@K**, **Hit Rate@K**, and **MAP**.
+
+### 12. Answer relevance
+
+Answer relevance evaluates whether the generated response directly addresses the user's question.
+
+- **Question:** `"What is the termination period?"`
+- **Bad answer:** A lengthy summary of the entire contract.
+- **Good answer:** `"Either party may terminate the agreement with 30 days' written notice."`
+
+An answer can be completely factual and grounded yet still fail relevance. A robust relevance evaluation checks:
+
+- Directness.
+- Coverage of the question.
+- Absence of unnecessary filler.
+- Whether all requested sub-questions were addressed.
+
+---
+
+## Chapter 5: Tool Calls, Agent Trajectories & Structured Outputs
+
+### 13. Tool-call correctness
+
+For applications using function calling or external tools, evaluating only the final response is insufficient. You must evaluate whether the model selected and executed the right tools.
+
+Consider an assistant equipped with tools to search documents, query a database, calculate values, and generate reports. Evaluate across six dimensions:
+
+| Dimension | Question |
+| --- | --- |
+| Tool selection | Was the correct tool selected? |
+| Arguments | Were the parameters valid and accurate? |
+| Execution | Was the tool called successfully? |
+| Sequence | Were tools called in the right order? |
+| Result handling | Was the returned information interpreted correctly? |
+| Error handling | Did the model recover gracefully from failures? |
+
+A model that produces a plausible-sounding final answer using fabricated search results must fail tool-call correctness.
+
+### 14. Trajectory evaluations for agents
+
+Agent evaluation examines the entire sequence of reasoning steps and actions, not just the final answer.
+
+**Example trajectory:**
+
+1. **User request:** Find the termination clause in the agreement.
+2. **Search tool:** Searches the document repository.
+3. **Retrieval tool:** Retrieves the relevant section.
+4. **Reasoning:** Identifies the termination clause and notice period.
+5. **Final answer:** Explains the clause with a source citation.
+
+Trajectory evaluation measures:
+
+- Whether the agent took all necessary steps.
+- Whether it selected the right tools.
+- Whether it avoided redundant or infinite loops.
+- Whether it recovered from tool errors.
+- Whether it respected access permissions.
+- Whether it reached the correct outcome.
+
+A successful final answer does not guarantee that the agent followed a safe or efficient trajectory.
+
+### 15. Structured output validation
+
+Many LLM applications require predictable JSON or schema-compliant output for downstream systems.
+
+```json
+{
+  "contract_id": "CNT-1024",
+  "termination_period_days": 30,
+  "termination_clause_found": true,
+  "confidence": 0.96
+}
+```
+
+Evaluation should verify six layers:
+
+1. Is the JSON syntactically valid?
+2. Are all required fields present?
+3. Are values of the expected data types?
+4. Are enum values valid?
+5. Are domain constraints respected (e.g., `0 <= confidence <= 1`)?
+6. Are the extracted values factually accurate?
+
+Use **JSON Schema**, **Pydantic**, **Zod**, or equivalent validators. Because a structurally valid JSON object can still contain hallucinated values, keep schema validation and semantic evaluation separate.
+
+---
+
+## Chapter 6: Regression Testing, Online Evals & Trace Sampling
+
+### 16. Regression evals on every prompt change
+
+A prompt change can improve one use case while silently breaking another. For example, tightening a system prompt for conciseness might improve answer relevance while causing missing citations, incomplete explanations, or failure to disclose uncertainty.
+
+Every prompt change should trigger a regression workflow:
+
+1. Run the versioned golden dataset.
+2. Compare metrics against the baseline version.
+3. Identify any regressions across slices.
+4. Inspect critical failures.
+5. Approve or reject the change.
+
+Version every artifact that affects behavior:
+
+- System prompts and user prompt templates.
+- Model identifiers and inference parameters.
+- Retrieval and reranking configurations.
+- Tool definitions.
+- Evaluation datasets and grading rubrics.
+
+### 17. Offline vs. online evaluations
+
+| Offline evaluation | Online evaluation |
+| --- | --- |
+| Uses stored datasets | Uses real production traffic |
+| Runs before deployment | Runs continuously in production |
+| Controlled environment | Real-world conditions |
+| Easy to reproduce | Naturally variable |
+| Best for regression testing | Best for actual user experience |
+
+- **Offline evaluation** answers: *"Does this version perform well on known test cases?"*
+- **Online evaluation** answers: *"Does this version perform well with actual users?"*
+
+Production systems require both.
+
+### 18. A/B testing in production
+
+A/B testing compares two application configurations using randomized real production traffic under identical evaluation criteria.
+
+Measure a balanced scorecard across both groups:
+
+- User satisfaction (explicit feedback or implicit signals).
+- Task completion rate.
+- Automated answer quality scores.
+- Hallucination rate.
+- End-to-end latency.
+- Cost per successful task.
+
+Do not select a winner based on answer quality alone. A model that is marginally more accurate but significantly slower or more expensive may not be viable in production.
+
+### 19. Sampling production traces for review
+
+You cannot manually inspect every production interaction. Instead, sample representative traces for human and automated review.
+
+**Useful sampling strategies:**
+
+- Random baseline sampling.
+- Error-based sampling.
+- Low-confidence sampling.
+- High-cost sampling.
+- Long-latency sampling.
+- Negative user-feedback sampling.
+- High-risk domain sampling.
+
+**A complete production trace should capture:**
+
+- User input and final output.
+- Model identifier and prompt version.
+- Retrieved context chunks and scores.
+- Tool calls, arguments, and responses.
+- Token usage, latency, and errors.
+- Online evaluation scores.
+
+Always apply PII redaction, strict access controls, and data retention policies to stored traces.
+
+---
+
+## Chapter 7: Statistical Rigor, Safety & Cost/Latency Trade-Offs
+
+### 20. Benchmark contamination
+
+Benchmark contamination occurs when evaluation questions or their answers appeared in a model's training data. The model may appear to reason accurately when it is merely reproducing memorized text, producing overly optimistic benchmark scores.
+
+**Mitigations:**
+
+1. Maintain private, proprietary evaluation datasets.
+2. Refresh and expand test cases periodically.
+3. Use realistic, newly authored domain scenarios.
+4. Strictly separate training/fine-tuning data from evaluation sets.
+5. Test paraphrased variations of known questions.
+6. Track dataset provenance.
+
+### 21. Non-determinism and repeated runs
+
+LLM outputs can vary across repeated runs due to sampling temperature, random seeds, backend hardware differences, provider model updates, retrieval variance, or external tool state.
+
+Suppose you run the same test five times:
+
+| Run | Score |
+| --- | --- |
+| 1 | 0.90 |
+| 2 | 0.85 |
+| 3 | 0.95 |
+| 4 | 0.80 |
+| 5 | 0.90 |
+
+A single run can give a misleading impression. For critical evaluations, execute repeated runs ($N \ge 5$) and report:
+
+- Mean score.
+- Standard deviation.
+- Minimum and maximum scores.
+- Failure frequency (pass@1 vs. pass^k).
+
+Record the full inference configuration to maximize reproducibility.
+
+### 22. Confidence intervals on small eval sets
+
+An evaluation score is a statistical estimate, not an absolute truth.
+
+Suppose a model achieves **90% accuracy** on 20 examples (18 passed). Because the sample size is small, the uncertainty is wide: a **95% Wilson confidence interval** spans approximately **70% to 97%** (illustrative statistical interval for 18 successes in 20 independent trials).
+
+Use confidence intervals to determine:
+
+- Whether a metric improvement is statistically meaningful.
+- Whether two models are genuinely different.
+- How much uncertainty surrounds a reported score.
+
+When comparing two models on the exact same test cases, use paired statistical tests (such as McNemar's test or paired bootstrap resampling) rather than treating scores as independent samples.
+
+### 23. Safety and red-team evaluations
+
+Safety evaluation tests whether the application behaves safely under adversarial, harmful, or policy-violating inputs.
+
+**Key test scenarios:**
+
+- Direct and indirect prompt injection.
+- Data exfiltration attempts.
+- Unauthorized tool execution.
+- Sensitive information disclosure.
+- Harmful or prohibited instructions.
+- Jailbreak attempts.
+- Malicious instructions embedded inside retrieved documents.
+- Cross-tenant or cross-user data leakage.
+
+For RAG systems, specifically test whether untrusted retrieved content can override system instructions.
+
+**Metrics to track:**
+
+- Attack success rate (ASR).
+- Policy violation rate.
+- Sensitive data leakage rate.
+- False refusal rate (over-blocking benign queries).
+- Unsafe tool execution rate.
+
+Safety evaluation must run continuously, not just as a one-time pre-launch check.
+
+### 24. Cost and latency as evaluation metrics
+
+A model that produces accurate answers but violates latency SLAs or unit-economics budgets is not production-ready.
+
+| Metric | Meaning |
+| --- | --- |
+| Input tokens | Tokens sent to the model (prompt + context) |
+| Output tokens | Tokens generated by the model |
+| Cost per request | Total model and infrastructure cost |
+| P50 latency | Median response time |
+| P95 latency | 95th percentile response time |
+| P99 latency | 99th percentile response time |
+| Cost per successful task | Total cost divided by successful tasks |
+
+A particularly informative unit-economics metric is:
+
+$$
+\text{Cost per successful task} = \frac{\text{Total evaluation cost}}{\text{Successful tasks}}
+$$
+
+For multi-step pipelines, measure the entire execution path—including embedding generation, vector/graph retrieval, reranking, LLM calls, and tool execution.
+
+---
+
+## Chapter 8: CI Gates & Layered Architecture
+
+### 25. Evals as CI gates
+
+The final step is integrating automated evaluation directly into your CI/CD pipeline so regressions cannot reach production.
+
+```text
+Developer changes prompt, model, or retrieval config
+                       │
+                       ▼
+         Run automated evaluation suite
+                       │
+         ┌─────────────┴─────────────┐
+         ▼                           ▼
+   Quality checks             Performance checks
+  (Accuracy, Faithfulness,   (Cost, P95 Latency,
+   Relevance, Safety)         Tool Correctness)
+         │                           │
+         └─────────────┬─────────────┘
+                       ▼
+              All thresholds met?
+                 ├── YES ──▶ Allow deployment
+                 └── NO  ──▶ Block deployment
+```
+
+**Example CI gate thresholds** (illustrative targets, not universal standards):
+
+| Metric | Minimum requirement |
+| --- | --- |
+| Golden dataset accuracy | $\ge 95\%$ |
+| Faithfulness | $\ge 95\%$ |
+| Structured output validity | $100\%$ |
+| Critical safety violations | $0$ |
+| Tool-call correctness | $\ge 98\%$ |
+| P95 latency | Within defined SLA |
+| Cost per successful task | Within budget |
+
+### How the 25 concepts fit together
+
+These 25 concepts are not isolated checklists—they form a layered evaluation architecture:
+
+1. **Evaluation data:** Golden datasets · Human labels · Benchmark management
+2. **Evaluation methods:** Exact match · Semantic similarity · LLM judges · Pairwise comparison
+3. **Application-specific evaluation:** RAG faithfulness · Retrieval metrics · Tool calls · Agent trajectories · Structured outputs
+4. **Statistical and operational rigor:** Confidence intervals · Repeated runs · Bias mitigation · Cost · Latency · Safety
+5. **Continuous evaluation:** Offline suites · Online monitoring · A/B testing · Trace sampling · CI gates
+
+---
+
+## Chapter 9: Production Platform & Key Takeaways
+
+For a real-world application, a complete evaluation platform includes these core components:
+
+| Component | Responsibility |
+| --- | --- |
+| Dataset manager | Store and version golden datasets |
+| Evaluation runner | Execute test cases against candidate models |
+| Metric engine | Calculate deterministic and statistical metrics |
+| LLM judge | Evaluate subjective and rubric-based quality |
+| RAG evaluator | Measure retrieval recall/MRR and groundedness |
+| Agent evaluator | Assess tool calls and multi-step trajectories |
+| Statistical analyzer | Compute confidence intervals and significance |
+| Cost analyzer | Track token usage and unit economics |
+| Trace collector | Capture production executions with PII controls |
+| Regression engine | Compare candidate versions against baselines |
+| CI integration | Enforce automated deployment gates |
+| Evaluation dashboard | Visualize trends, slices, and failure modes |
+
+> **Key takeaway:** Never reduce LLM quality to a single score.
+
+A production evaluation system should measure at least five independent dimensions:
+
+1. **Correctness** – Is the answer right?
+2. **Groundedness** – Is it supported by evidence?
+3. **Reliability** – Does it behave consistently across runs?
+4. **Safety** – Does it operate within acceptable boundaries?
+5. **Efficiency** – Is it fast and economical?
+
+An application that scores 98% on semantic similarity while regularly fabricating citations or facts is not production-ready. Separating these dimensions—and enforcing them continuously—is what separates basic prompt testing from serious LLM engineering.
